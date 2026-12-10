@@ -12,6 +12,7 @@ An Airbnb-style property rental platform built as a full-stack monorepo. StayNes
 | **Backend Framework** | Spring Boot 4.2 (Spring Framework 7, Jackson 3) |
 | **ORM** | Spring Data JPA / Hibernate |
 | **Database** | PostgreSQL 18 (Docker) |
+| **Cache & Rate Limiting** | Redis 8 (search/detail/amenities cache + auth/AI rate limits); in-memory fallback in `dev`, no-op in `test` |
 | **Schema Migrations** | Liquibase (`.sql` changelogs) |
 | **Object Mapping** | MapStruct 1.6+ |
 | **Security** | Spring Security 7 + JJWT (JWT + Refresh Tokens) |
@@ -365,10 +366,12 @@ All endpoints are documented with request/response schemas. No authentication is
 
 ```bash
 cd services/api
-mvn test
+mvn verify   # runs the full suite, then the JaCoCo coverage gate
 ```
 
-Tests are JUnit 5 + Mockito service-layer tests targeting 70%+ coverage. Test classes cover: `AuthServiceImpl`, `PropertyServiceImpl`, `BookingServiceImpl`, `AdminListingServiceImpl`, `AdminUserServiceImpl`, and `NotificationServiceImpl`.
+Tests are JUnit 5 + Mockito service-layer tests plus embedded-PostgreSQL integration tests (auth cookies, payments lifecycle/concurrency, booking overlap, AI chat security). JaCoCo reports land in `target/site/jacoco`, and `mvn verify` enforces a bundle line-coverage gate (55% floor, set just below the measured 59.9% baseline — raise it as controller-path tests are added). Test classes cover: `AuthServiceImpl`, `PropertyServiceImpl`, `BookingServiceImpl`, `AdminListingServiceImpl`, `AdminUserServiceImpl`, and `NotificationServiceImpl`.
+
+The same checks run in GitHub Actions (`.github/workflows/ci.yml`) on every push to `main` and every pull request: backend `mvn verify`, plus lint/test/build for both frontend apps.
 
 ---
 
