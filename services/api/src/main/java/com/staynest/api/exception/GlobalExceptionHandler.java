@@ -28,7 +28,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(ex.getMessage(), request.getRequestURI()));
     }
 
-    @ExceptionHandler({BusinessRuleException.class, ConflictException.class})
+    @ExceptionHandler({BusinessRuleException.class, ConflictException.class, BookingDateConflictException.class})
     public ResponseEntity<ApiResponse<Void>> handleBusinessRule(
             ApplicationException ex, HttpServletRequest request) {
         log.warn("Business rule violation: {}", ex.getMessage());

@@ -24,6 +24,9 @@
         <lombok.version>1.18.38</lombok.version>
         <jjwt.version>0.12.6</jjwt.version>
         <springdoc.version>2.8.3</springdoc.version>
+        <!-- Test-only: real PostgreSQL 16 server for integration/concurrency tests -->
+        <embedded-postgres.version>2.1.0</embedded-postgres.version>
+        <embedded-postgres-binaries.version>16.10.0</embedded-postgres-binaries.version>
         <!-- Override byte-buddy to support Java 25 used in IntelliJ test runner -->
         <byte-buddy.version>1.17.5</byte-buddy.version>
     </properties>
@@ -125,6 +128,39 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- ===== Embedded PostgreSQL (integration / concurrency tests only) =====
+             Runs a REAL PostgreSQL 16 server process so exclusion-constraint and
+             concurrency behaviour can be verified against the actual database
+             engine. Test scope only — never present at runtime.
+             Binary artifacts for other platforms are excluded so the build does
+             not pull unused OS images. -->
+        <dependency>
+            <groupId>io.zonky.test</groupId>
+            <artifactId>embedded-postgres</artifactId>
+            <version>${embedded-postgres.version}</version>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>io.zonky.test.postgres</groupId>
+                    <artifactId>embedded-postgres-binaries-darwin-amd64</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.zonky.test.postgres</groupId>
+                    <artifactId>embedded-postgres-binaries-linux-amd64</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.zonky.test.postgres</groupId>
+                    <artifactId>embedded-postgres-binaries-linux-amd64-alpine</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>io.zonky.test.postgres</groupId>
+            <artifactId>embedded-postgres-binaries-windows-amd64</artifactId>
+            <version>${embedded-postgres-binaries.version}</version>
+            <scope>test</scope>
+        </dependency>
+
         <!-- ===== Razorpay SDK (Bonus - Payments) ===== -->
         <dependency>
             <groupId>com.razorpay</groupId>
@@ -182,6 +218,20 @@
                     <compilerArgs>
                         <arg>-Amapstruct.defaultComponentModel=spring</arg>
                     </compilerArgs>
+                </configuration>
+            </plugin>
+            <!-- Surefire: also run *IT integration/concurrency tests.
+                 The default includes only match *Test, which would silently
+                 skip the real-PostgreSQL tests added in Phase 2. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <includes>
+                        <include>**/*Test.java</include>
+                        <include>**/*Tests.java</include>
+                        <include>**/*IT.java</include>
+                    </includes>
                 </configuration>
             </plugin>
         </plugins>

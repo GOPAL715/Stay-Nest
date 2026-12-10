@@ -32,7 +32,7 @@ export function BecomeHostPage() {
         },
         body: JSON.stringify(data),
       });
-      const json = (await res.json()) as ApiEnvelope<any>;
+      const json = (await res.json()) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) {
         throw new Error(json.message || 'Submission failed');
       }

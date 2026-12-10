@@ -22,8 +22,15 @@ export interface UserProfile {
 }
 
 export interface AuthData {
+  /**
+   * Short-lived JWT held in memory only. Never written to localStorage.
+   */
   accessToken: string;
-  refreshToken: string;
+  /**
+   * There is deliberately no `refreshToken` here. The server delivers the
+   * refresh token ONLY as an HttpOnly cookie, so it never appears in a JSON
+   * body and can never be read or persisted by JavaScript.
+   */
   user: UserProfile;
 }
 

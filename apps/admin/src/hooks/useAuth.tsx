@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { apiFetch } from '../services/apiFetch';
 import type { ApiEnvelope, AuthData, UserProfile } from '../types/api';
-import { clearTokens, getRefreshToken, setTokens } from '../utils/tokenStorage';
+import { clearTokens, setTokens } from '../utils/tokenStorage';
 
 interface AuthContextValue {
   user: UserProfile | null;
@@ -17,22 +17,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isRestoring, setIsRestoring] = useState(true);
 
-  // On mount: silently restore the session using the persisted refresh token.
-  // This fixes the 401 caused by the access token being lost on page reload
-  // (access tokens are in-memory only; refresh tokens survive in localStorage).
+  // On mount: silently restore the session.
+  //
+  // The access token is memory-only, so a page reload always starts
+  // unauthenticated. The server mints a new one from the HttpOnly refresh
+  // cookie, which the browser attaches automatically. apiFetch adds the CSRF
+  // header this endpoint requires. This fixes the 401 that used to occur on
+  // reload without ever exposing the refresh token to JS.
   useEffect(() => {
-    const refreshToken = getRefreshToken();
-    if (!refreshToken) {
-      setIsRestoring(false);
-      return;
-    }
-
     const allowedRoles = ['SUPER_ADMIN', 'PROPERTY_MANAGER', 'SUPPORT_AGENT'];
 
-    apiFetch('/api/v1/auth/refresh', {
-      method: 'POST',
-      body: JSON.stringify({ refreshToken }),
-    })
+    apiFetch('/api/v1/auth/refresh', { method: 'POST' })
       .then(async (res) => {
         if (!res.ok) {
           clearTokens();
@@ -40,7 +35,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         const json = (await res.json()) as ApiEnvelope<AuthData>;
         if (json.success && json.data?.accessToken && json.data.user && allowedRoles.includes(json.data.user.role)) {
-          setTokens(json.data.accessToken, json.data.refreshToken);
+          // Only the access token is kept. The refresh token was set as an
+          // HttpOnly cookie by the response and is invisible to JavaScript.
+          setTokens(json.data.accessToken);
           setUser(json.data.user);
         } else {
           clearTokens();
@@ -63,11 +60,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!json.data.user || !allowedRoles.includes(json.data.user.role)) {
       throw new Error('Access denied. Admin portal is restricted to authorized staff only.');
     }
-    setTokens(json.data.accessToken, json.data.refreshToken);
+    setTokens(json.data.accessToken);
     setUser(json.data.user);
   }, []);
 
   const logout = useCallback(async () => {
+    // Revoke the session server-side, not just locally. apiFetch attaches the
+    // CSRF header this endpoint requires and includes credentials so the
+    // refresh cookie rides along; the server then revokes the session and
+    // expires the cookie. A failure is ignored because local state is cleared
+    // either way, so the operator is logged out on this device regardless.
+    try {
+      await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore network errors on logout
+    }
     clearTokens();
     setUser(null);
   }, []);

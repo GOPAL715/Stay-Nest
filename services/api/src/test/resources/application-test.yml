@@ -1,0 +1,32 @@
+spring:
+  liquibase:
+    enabled: true
+
+app:
+  auth:
+    email-verification-required: false
+    # Test profile uses the in-memory limiter; Redis is not running here.
+    rate-limit:
+      window-seconds: 900
+      login-attempts: 1000
+      register-attempts: 1000
+      forgot-password-attempts: 1000
+      reset-password-attempts: 1000
+      verify-otp-attempts: 1000
+      resend-otp-attempts: 1000
+      refresh-attempts: 1000
+  payments:
+    demo-mode: true
+
+jwt:
+  # A valid Base64 secret for tests. JwtService decodes this as Base64; a
+  # non-Base64 value falls back to raw UTF-8 bytes, which is a
+  # development-only convenience that tests should not rely on.
+  secret: c3R5bmVzdC1pbnRlZ3JhdGlvbi10ZXN0LXNlY3JldC1rZXktMzItYnl0ZXMtbWluaW11bS0xMjM=
+
+logging:
+  level:
+    root: WARN
+    com.staynest: INFO
+    liquibase: WARN
+    org.hibernate.SQL: WARN

@@ -31,7 +31,7 @@ export function MyListingsPage() {
       const res = await apiFetch(`/api/v1/properties/${propertyId}/submit`, {
         method: 'PATCH',
       });
-      const json = (await res.json()) as ApiEnvelope<any>;
+      const json = (await res.json()) as ApiEnvelope<unknown>;
       if (!res.ok || !json.success) throw new Error(json.message || 'Failed to submit for review');
       void queryClient.invalidateQueries({ queryKey: ['my-listings'] });
     } catch (err) {

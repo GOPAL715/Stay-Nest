@@ -5,7 +5,7 @@ import com.staynest.api.dto.response.AuthResponse;
 
 public interface AuthService {
 
-    AuthResponse register(RegisterRequest request);
+    AuthSession register(RegisterRequest request);
 
     void verifyEmail(String token);
 
@@ -13,9 +13,9 @@ public interface AuthService {
 
     void resendOtp(String email);
 
-    AuthResponse login(LoginRequest request);
+    AuthSession login(LoginRequest request);
 
-    AuthResponse refreshToken(String refreshToken);
+    AuthSession refreshToken(String refreshToken);
 
     void logout(String refreshToken);
 

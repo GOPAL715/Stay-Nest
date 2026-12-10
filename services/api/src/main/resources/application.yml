@@ -90,6 +90,31 @@ app:
     base-url: ${APP_BASE_URL:http://localhost:8080}
   auth:
     email-verification-required: ${EMAIL_VERIFICATION_REQUIRED:true}
+    # Refresh-token cookie. SameSite=None is required because the frontends are
+    # served from a different origin to the API (Vercel -> Render); browsers
+    # only accept None together with Secure, so Secure is forced on in that case.
+    # For a single-host deployment set same-site=Lax for a tighter posture.
+    refresh-cookie:
+      same-site: ${REFRESH_COOKIE_SAME_SITE:None}
+      secure: ${REFRESH_COOKIE_SECURE:true}
+    # CSRF double-submit cookie. This one is deliberately NOT HttpOnly: the SPA
+    # must read it to echo the value in the X-XSRF-TOKEN header. It is not a
+    # credential — the refresh cookie above remains the only secret. SameSite
+    # and Secure follow the same cross-site (Vercel -> Render) reasoning.
+    csrf-cookie:
+      same-site: ${CSRF_COOKIE_SAME_SITE:None}
+      secure: ${CSRF_COOKIE_SECURE:true}
+    # Per-endpoint attempt budgets over a shared window. Bounded windows, so a
+    # user is never permanently locked out.
+    rate-limit:
+      window-seconds: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:900}
+      login-attempts: ${AUTH_RATE_LIMIT_LOGIN:5}
+      register-attempts: ${AUTH_RATE_LIMIT_REGISTER:5}
+      forgot-password-attempts: ${AUTH_RATE_LIMIT_FORGOT:5}
+      reset-password-attempts: ${AUTH_RATE_LIMIT_RESET:5}
+      verify-otp-attempts: ${AUTH_RATE_LIMIT_VERIFY_OTP:8}
+      resend-otp-attempts: ${AUTH_RATE_LIMIT_RESEND_OTP:3}
+      refresh-attempts: ${AUTH_RATE_LIMIT_REFRESH:30}
   geocoding:
     enabled: true
     nominatim:
@@ -101,7 +126,14 @@ app:
     lockout-duration-minutes: 15
   payments:
     # Demo mode simulates Razorpay locally — no external API keys required.
+    # Even in demo mode the server performs a REAL HMAC signature check, so the
+    # verification code exercised locally is the code that runs in production.
     demo-mode: ${PAYMENTS_DEMO_MODE:true}
+    # Local-only signing key for the demo gateway. It authenticates nothing
+    # outside this process and grants access to no real resource.
+    demo-signing-secret: ${PAYMENTS_DEMO_SIGNING_SECRET:demo-only-local-signing-secret}
+    # Currency comes from server configuration, never from the client.
+    currency: ${PAYMENTS_CURRENCY:INR}
 
 management:
   endpoint:
@@ -130,3 +162,8 @@ razorpay:
   key:
     id: ${RAZORPAY_KEY_ID:}
     secret: ${RAZORPAY_KEY_SECRET:}
+  # Razorpay signs webhooks with a DEDICATED secret, configured separately in
+  # the dashboard. Verifying with the API key secret instead would never match
+  # a genuine delivery, so this is a separate value — and webhooks fail CLOSED
+  # when it is absent.
+  webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}

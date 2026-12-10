@@ -6,14 +6,12 @@ import lombok.Getter;
 
 @Getter
 @Builder
-@Schema(description = "Authentication response containing JWT tokens")
+@Schema(description = "Authentication response containing the access token and user details. "
+        + "The refresh token is never included here — it is delivered only as an HttpOnly cookie.")
 public class AuthResponse {
 
     @Schema(description = "JWT access token (short-lived)")
     private String accessToken;
-
-    @Schema(description = "Refresh token (long-lived, for token rotation)")
-    private String refreshToken;
 
     @Schema(description = "Token type", example = "Bearer")
     @Builder.Default

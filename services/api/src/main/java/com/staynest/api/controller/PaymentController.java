@@ -7,6 +7,7 @@ import com.staynest.api.dto.response.RefundResponse;
 import com.staynest.api.entity.User;
 import com.staynest.api.service.PaymentService;
 import com.staynest.api.util.ApiResponse;
+import com.staynest.api.webhook.WebhookProcessingResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,18 +34,26 @@ public class PaymentController {
 
     // -----------------------------------------------------------------------
     // 1. Create Razorpay order
+    //
+    // The amount is NOT accepted from the client — only a booking id. The
+    // server looks up the trusted total, so a tampered request cannot change
+    // what is charged.
     // -----------------------------------------------------------------------
 
     @PostMapping("/orders")
     @PreAuthorize("hasAnyRole('GUEST', 'HOST')")
-    @Operation(summary = "Create a Razorpay payment order for a booking")
+    @Operation(summary = "Create a Razorpay payment order for a booking "
+            + "(amount is calculated server-side from the booking)")
     public ResponseEntity<ApiResponse<PaymentResponse>> createOrder(
             @Valid @RequestBody CreatePaymentOrderRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal User currentUser,
             HttpServletRequest httpRequest) {
-        PaymentResponse response = paymentService.createOrder(request, currentUser.getId());
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(response, "Payment order created", httpRequest.getRequestURI()));
+        PaymentResponse response = paymentService.createOrder(request, currentUser.getId(), idempotencyKey);
+        // 200, not 201: an idempotent replay returns the ORIGINAL order, and
+        // reporting "created" for a resource that already existed would be wrong.
+        return ResponseEntity.ok()
+                .body(ApiResponse.success(response, "Payment order ready", httpRequest.getRequestURI()));
     }
 
     // -----------------------------------------------------------------------
@@ -53,43 +62,68 @@ public class PaymentController {
 
     @PostMapping("/verify")
     @PreAuthorize("hasAnyRole('GUEST', 'HOST')")
-    @Operation(summary = "Verify Razorpay payment signature")
+    @Operation(summary = "Verify the Razorpay payment signature and mark the payment paid. "
+            + "Safe to call more than once.")
     public ResponseEntity<ApiResponse<PaymentResponse>> verifyPayment(
             @Valid @RequestBody VerifyPaymentRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal User currentUser,
             HttpServletRequest httpRequest) {
-        PaymentResponse response = paymentService.verifyPayment(request, currentUser.getId());
-        return ResponseEntity.ok(ApiResponse.success(response, "Payment verified", httpRequest.getRequestURI()));
+        PaymentResponse response = paymentService.verifyPayment(request, currentUser.getId(), idempotencyKey);
+        return ResponseEntity.ok()
+                .body(ApiResponse.success(response, "Payment verified", httpRequest.getRequestURI()));
     }
 
     // -----------------------------------------------------------------------
-    // 3. Razorpay webhook — PUBLIC, no auth, must always return 200
+    // 3. Razorpay webhook — PUBLIC, server-to-server
+    //
+    // Authenticated by the provider's HMAC signature over the raw body, NOT by
+    // a session and NOT by CSRF: a browser could never produce this request.
+    // CSRF protection remains scoped to /auth/refresh and /auth/logout exactly
+    // as in Phase 3.1 — nothing is disabled globally here.
+    //
+    // Status codes follow the provider's contract rather than blanket 200:
+    //   200 — applied, or deliberately ignored (retrying will not help)
+    //   400 — signature invalid or body unparseable (never retry)
+    //   500 — we could not process it (retrying may help)
     // -----------------------------------------------------------------------
 
     @PostMapping("/webhook")
-    @Operation(summary = "Razorpay webhook endpoint (public — no auth required)")
+    @Operation(summary = "Razorpay webhook endpoint (public; authenticated by provider signature)")
     public ResponseEntity<Void> handleWebhook(
-            @RequestBody String payload,
-            @RequestHeader("X-Razorpay-Signature") String razorpaySignature) {
-        paymentService.handleWebhook(payload, razorpaySignature);
-        return ResponseEntity.ok().build();
+            @RequestBody(required = false) String rawBody,
+            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signature) {
+        if (rawBody == null || signature == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        WebhookProcessingResult result = paymentService.handleWebhook(rawBody, signature);
+
+        return switch (result.outcome()) {
+            case PROCESSED, DUPLICATE, IGNORED -> ResponseEntity.ok().build();
+            case REJECTED -> ResponseEntity.badRequest().build();
+            case FAILED -> ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        };
     }
 
     // -----------------------------------------------------------------------
-    // 4. Initiate refund
+    // 4. Initiate refund — SUPER_ADMIN or SUPPORT_AGENT only
     // -----------------------------------------------------------------------
 
     @PostMapping("/bookings/{bookingId}/refund")
     @PreAuthorize("hasRole('SUPER_ADMIN') or hasRole('SUPPORT_AGENT')")
-    @Operation(summary = "Issue a refund for a booking (SUPER_ADMIN or SUPPORT_AGENT only)")
+    @Operation(summary = "Issue a refund for a booking. Omit `amount` to refund the full "
+            + "remaining balance. The amount is validated against what was actually paid.")
     public ResponseEntity<ApiResponse<RefundResponse>> initiateRefund(
             @PathVariable UUID bookingId,
-            @RequestParam long amount,
-            @RequestParam String reason,
+            @RequestParam(required = false) Long amount,
+            @RequestParam(required = false) String reason,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @AuthenticationPrincipal User currentUser,
             HttpServletRequest httpRequest) {
-        RefundResponse response = paymentService.initiateRefund(bookingId, amount, reason, currentUser.getId());
-        return ResponseEntity.ok(ApiResponse.success(response, "Refund initiated", httpRequest.getRequestURI()));
+        RefundResponse response =
+                paymentService.initiateRefund(bookingId, amount, reason, currentUser.getId(), idempotencyKey);
+        return ResponseEntity.ok()
+                .body(ApiResponse.success(response, "Refund initiated", httpRequest.getRequestURI()));
     }
 
     // -----------------------------------------------------------------------

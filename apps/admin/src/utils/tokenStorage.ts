@@ -1,16 +1,27 @@
 /**
  * Token storage helpers.
  *
- * Access tokens are kept in memory (module-level variable) to reduce XSS surface area.
- * Refresh tokens are stored in localStorage so they survive page refreshes.
+ * Session security model (Phase 3 / 3.1):
+ * - The ACCESS token is held in a module-level variable only — never written to
+ *   localStorage or sessionStorage. It disappears when the tab closes, so an XSS
+ *   payload that runs at an arbitrary later time finds nothing to steal, and a
+ *   persistent store is never left behind for other scripts on the origin.
+ * - The REFRESH token is an HttpOnly cookie set by the server and is NEVER
+ *   returned in any JSON response. JavaScript cannot read it, which is the
+ *   whole point: it used to live in localStorage, where any XSS could
+ *   exfiltrate a long-lived credential.
  *
- * NOTE: For maximum security the refresh token should be stored in an
- * HttpOnly cookie set by the server. localStorage is used here as a pragmatic
- * choice for a local-dev assignment. Do NOT use localStorage for refresh tokens
- * in a production deployment.
+ * Because the access token is not persisted, a page reload starts
+ * unauthenticated and the AuthProvider immediately calls POST /auth/refresh;
+ * the browser attaches the cookie and the server replies with a new access
+ * token. That single round trip on startup is the deliberate trade for removing
+ * durable token storage.
+ *
+ * There is deliberately NO refresh-token accessor here any more. The previous
+ * `getRefreshToken`/`setRefreshToken`/`clearRefreshToken` were no-ops that
+ * existed only as a migration marker; keeping them invites a future caller to
+ * believe JavaScript can read the token. Their absence is the guarantee.
  */
-
-const REFRESH_TOKEN_KEY = 'staynest_refresh_token';
 
 // ─── In-memory access token ───────────────────────────────────────────────────
 
@@ -31,39 +42,21 @@ export function clearAccessToken(): void {
   _accessToken = null;
 }
 
-// ─── Persisted refresh token ─────────────────────────────────────────────────
-
-/** Return the persisted refresh token, or null if not found. */
-export function getRefreshToken(): string | null {
-  return localStorage.getItem(REFRESH_TOKEN_KEY);
-}
-
-/** Persist the refresh token to localStorage. */
-export function setRefreshToken(token: string): void {
-  localStorage.setItem(REFRESH_TOKEN_KEY, token);
-}
-
-/** Remove the persisted refresh token from localStorage. */
-export function clearRefreshToken(): void {
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
-}
-
 // ─── Combined helpers ─────────────────────────────────────────────────────────
 
 /**
- * Persist both tokens at once (called after a successful login or token refresh).
+ * Record a newly issued access token.
+ *
+ * The refresh token is NOT a parameter: the server delivers it as an HttpOnly
+ * cookie, so there is nothing for this function to store.
  */
-export function setTokens(accessToken: string, refreshToken: string): void {
+export function setTokens(accessToken: string): void {
   setAccessToken(accessToken);
-  setRefreshToken(refreshToken);
 }
 
-/**
- * Clear both tokens (called on logout or unrecoverable auth failure).
- */
+/** Clear the in-memory access token (logout). */
 export function clearTokens(): void {
   clearAccessToken();
-  clearRefreshToken();
 }
 
 /** Return true if the user is currently authenticated (has an access token in memory). */

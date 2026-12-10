@@ -1,0 +1,112 @@
+package com.staynest.api.payment;
+
+import com.razorpay.RazorpayClient;
+import com.razorpay.RazorpayException;
+import com.razorpay.Utils;
+import lombok.extern.slf4j.Slf4j;
+import org.json.JSONObject;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+/**
+ * Live Razorpay implementation of {@link PaymentGateway}.
+ *
+ * <p>Razorpay keeps the API key secret and the webhook secret separate: the
+ * webhook secret signs server-to-server deliveries and is configured
+ * independently in the Razorpay dashboard. Verifying a webhook with the API
+ * key secret therefore never matches a genuine delivery, and — worse — would
+ * tie two independently rotatable credentials together. This class reads them
+ * from separate properties for that reason.
+ *
+ * <p>Only the webhook path here is a pure signature check; the order and refund
+ * calls perform network I/O and are always invoked OUTSIDE a database
+ * transaction by {@link com.staynest.api.service.impl.PaymentServiceImpl}.
+ */
+@Component
+@ConditionalOnProperty(name = "app.payments.demo-mode", havingValue = "false")
+@Slf4j
+public class RazorpayPaymentGateway implements PaymentGateway {
+
+    private final String keyId;
+    private final String keySecret;
+    private final String webhookSecret;
+
+    public RazorpayPaymentGateway(
+            @Value("${razorpay.key.id:}") String keyId,
+            @Value("${razorpay.key.secret:}") String keySecret,
+            @Value("${razorpay.webhook-secret:}") String webhookSecret) {
+        this.keyId = keyId;
+        this.keySecret = keySecret;
+        this.webhookSecret = webhookSecret;
+    }
+
+    @Override
+    public String provider() {
+        return "RAZORPAY";
+    }
+
+    /** True when live Razorpay credentials are present. Demo mode needs none. */
+    public boolean isConfigured() {
+        return keyId != null && !keyId.isBlank() && keySecret != null && !keySecret.isBlank();
+    }
+
+    @Override
+    public String createOrder(long amountPaise, String currency, String receipt) {
+        JSONObject options = new JSONObject();
+        options.put("amount", amountPaise);
+        options.put("currency", currency);
+        options.put("receipt", receipt);
+        try {
+            return new RazorpayClient(keyId, keySecret).orders.create(options).get("id");
+        } catch (RazorpayException e) {
+            // The provider message is not echoed to the client: it can contain
+            // account-identifying detail. A stable application code is returned.
+            throw new PaymentProviderException("Order creation failed at the payment provider", e);
+        }
+    }
+
+    @Override
+    public String createRefund(String providerPaymentId, long amountPaise, String receipt) {
+        JSONObject request = new JSONObject();
+        request.put("amount", amountPaise);
+        try {
+            return new RazorpayClient(keyId, keySecret)
+                    .payments.refund(providerPaymentId, request).get("id");
+        } catch (RazorpayException e) {
+            throw new PaymentProviderException("Refund failed at the payment provider", e);
+        }
+    }
+
+    @Override
+    public boolean verifyCheckoutSignature(String orderId, String paymentId, String signature) {
+        JSONObject attributes = new JSONObject();
+        attributes.put("razorpay_order_id", orderId);
+        attributes.put("razorpay_payment_id", paymentId);
+        attributes.put("razorpay_signature", signature);
+        try {
+            Utils.verifyPaymentSignature(attributes, keySecret);
+            return true;
+        } catch (RazorpayException e) {
+            log.warn("Checkout signature verification failed [orderId={}]", orderId);
+            return false;
+        }
+    }
+
+    @Override
+    public boolean verifyWebhookSignature(String rawBody, String signature) {
+        if (webhookSecret == null || webhookSecret.isBlank()) {
+            // Fail closed. Verifying with the API key secret instead would be
+            // wrong: Razorpay signs webhooks with the dedicated webhook secret.
+            log.error("RAZORPAY_WEBHOOK_SECRET is not configured — rejecting webhook delivery");
+            return false;
+        }
+        try {
+            Utils.verifyWebhookSignature(rawBody, signature, webhookSecret);
+            return true;
+        } catch (RazorpayException e) {
+            log.warn("Webhook signature verification failed");
+            return false;
+        }
+    }
+}
