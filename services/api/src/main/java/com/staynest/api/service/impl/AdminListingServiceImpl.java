@@ -16,6 +16,8 @@ import com.staynest.api.service.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +49,10 @@ public class AdminListingServiceImpl implements AdminListingService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "property-search", allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse approveListing(UUID propertyId, UUID adminId) {
         Property property = getPropertyOrThrow(propertyId);
 
@@ -70,6 +76,10 @@ public class AdminListingServiceImpl implements AdminListingService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "property-search", allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse rejectListing(UUID propertyId, ModerationActionRequest request, UUID adminId) {
         Property property = getPropertyOrThrow(propertyId);
 
@@ -93,6 +103,10 @@ public class AdminListingServiceImpl implements AdminListingService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "property-search", allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse requestChanges(UUID propertyId, ModerationActionRequest request, UUID adminId) {
         Property property = getPropertyOrThrow(propertyId);
 
@@ -112,6 +126,10 @@ public class AdminListingServiceImpl implements AdminListingService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "property-search", allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse suspendListing(UUID propertyId, ModerationActionRequest request, UUID adminId) {
         Property property = getPropertyOrThrow(propertyId);
 

@@ -18,6 +18,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.concurrent.ConcurrentMapCache;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
 
@@ -52,6 +55,10 @@ class PropertySearchServiceImplTest {
     @Mock private UserRepository userRepository;
     @Mock private AmenityRepository amenityRepository;
     @Mock private PropertyAvailabilityRepository availabilityRepository;
+    // getCache() returns null by default on this mock, which the service
+    // treats as "caching unavailable" — the cache-specific tests below stub
+    // it with a real ConcurrentMapCache.
+    @Mock private CacheManager cacheManager;
 
     @InjectMocks
     private PropertyServiceImpl propertyService;
@@ -549,6 +556,59 @@ class PropertySearchServiceImplTest {
 
             assertThat(result.getContent()).hasSize(1);
             verify(propertyRepository).findAll(any(Specification.class), any(Pageable.class));
+        }
+    }
+
+    // =========================================================================
+    // Scenario 7 — Search-result caching (property-search cache, 10-min TTL)
+    // =========================================================================
+
+    @Nested
+    @DisplayName("Scenario 7 — Search result caching")
+    class SearchCaching {
+
+        @Test
+        @DisplayName("Second identical search is served from cache without hitting the repository")
+        void identicalSearch_secondCallServedFromCache() {
+            Cache cache = new ConcurrentMapCache("property-search");
+            given(cacheManager.getCache("property-search")).willReturn(cache);
+
+            Property property = activeProperty("Mumbai", 200000L);
+            PropertySummaryResponse summary = summaryResponse(UUID.randomUUID(), "Nice Apartment in Mumbai", 200000L);
+            given(propertyRepository.findAll(any(Specification.class), any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(property), PageRequest.of(0, 12), 1L));
+            given(propertyMapper.toPropertySummaryResponse(property)).willReturn(summary);
+
+            PropertySearchRequest request = PropertySearchRequest.builder().city("Mumbai").build();
+            Pageable pageable = PageRequest.of(0, 12);
+
+            Page<PropertySummaryResponse> first = propertyService.searchProperties(request, pageable);
+            Page<PropertySummaryResponse> second = propertyService.searchProperties(request, pageable);
+
+            assertThat(first.getContent()).hasSize(1);
+            assertThat(second.getContent()).hasSize(1);
+            assertThat(second.getContent().get(0).getTitle()).isEqualTo("Nice Apartment in Mumbai");
+            assertThat(second.getTotalElements()).isEqualTo(1);
+            // Repository hit exactly once — the second call came from cache.
+            verify(propertyRepository, org.mockito.Mockito.times(1))
+                    .findAll(any(Specification.class), any(Pageable.class));
+        }
+
+        @Test
+        @DisplayName("Different filters miss the cache and query the repository again")
+        void differentFilters_bypassCachedEntry() {
+            Cache cache = new ConcurrentMapCache("property-search");
+            given(cacheManager.getCache("property-search")).willReturn(cache);
+            given(propertyRepository.findAll(any(Specification.class), any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 12), 0L));
+
+            propertyService.searchProperties(
+                    PropertySearchRequest.builder().city("Mumbai").build(), PageRequest.of(0, 12));
+            propertyService.searchProperties(
+                    PropertySearchRequest.builder().city("Pune").build(), PageRequest.of(0, 12));
+
+            verify(propertyRepository, org.mockito.Mockito.times(2))
+                    .findAll(any(Specification.class), any(Pageable.class));
         }
     }
 }

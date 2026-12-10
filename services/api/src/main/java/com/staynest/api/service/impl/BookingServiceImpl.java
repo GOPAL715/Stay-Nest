@@ -14,6 +14,7 @@ import com.staynest.api.service.BookingService;
 import com.staynest.api.service.PriceCalculationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -41,6 +42,8 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
+    // Availability changes alter date-filtered search results.
+    @CacheEvict(value = "property-search", allEntries = true)
     public BookingResponse createBooking(CreateBookingRequest request, UUID guestId) {
         // 1. Validate dates
         if (!request.getCheckOutDate().isAfter(request.getCheckInDate())) {
@@ -161,6 +164,7 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "property-search", allEntries = true)
     public BookingResponse confirmBooking(UUID bookingId, UUID hostId) {
         Booking booking = getBookingById(bookingId);
 
@@ -196,6 +200,7 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "property-search", allEntries = true)
     public BookingResponse cancelBooking(UUID bookingId, UUID actorId, String reason) {
         Booking booking = getBookingById(bookingId);
 

@@ -14,8 +14,15 @@ import com.staynest.api.mapper.PropertyMapper;
 import com.staynest.api.repository.*;
 import com.staynest.api.service.GeocodingService;
 import com.staynest.api.service.PropertyService;
+import com.staynest.api.util.CachedPropertySearchPage;
+import com.staynest.api.util.PropertySearchCacheKey;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +46,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PropertyServiceImpl implements PropertyService {
 
+    static final String PROPERTY_SEARCH_CACHE = "property-search";
+
     private final PropertyRepository propertyRepository;
     private final PropertyFactory propertyFactory;
     private final PropertyMapper propertyMapper;
@@ -46,9 +55,11 @@ public class PropertyServiceImpl implements PropertyService {
     private final AmenityRepository amenityRepository;
     private final PropertyAvailabilityRepository availabilityRepository;
     private final GeocodingService geocodingService;
+    private final CacheManager cacheManager;
 
     @Override
     @Transactional
+    @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true)
     public PropertyResponse createListing(CreatePropertyRequest request, UUID hostId) {
         User host = userRepository.findById(hostId)
                 .orElseThrow(() -> new ResourceNotFoundException("Host not found"));
@@ -62,6 +73,10 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse updateListing(UUID propertyId, UpdatePropertyRequest request, UUID hostId) {
         Property property = getPropertyOwnedByHost(propertyId, hostId);
 
@@ -90,6 +105,10 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse submitForReview(UUID propertyId, UUID hostId) {
         Property property = getPropertyOwnedByHost(propertyId, hostId);
 
@@ -105,6 +124,7 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "property-detail", key = "#propertyId")
     public PropertyResponse getPropertyById(UUID propertyId) {
         Property property = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Property not found with id: " + propertyId));
@@ -119,9 +139,32 @@ public class PropertyServiceImpl implements PropertyService {
                 .map(propertyMapper::toPropertySummaryResponse);
     }
 
+    /**
+     * Cached manually rather than with {@code @Cacheable}: the returned
+     * {@code PageImpl} cannot be deserialised by the Redis Jackson
+     * serializer (no creators), so the cache stores a
+     * {@link CachedPropertySearchPage} wrapper and rebuilds the page on a
+     * hit. Cache failures degrade to a plain database query instead of
+     * failing the search. Mutations evict PROPERTY_SEARCH_CACHE wholesale
+     * (see the {@code @CacheEvict} annotations on the write methods), and
+     * the TTL in RedisConfig bounds any remaining staleness.
+     */
     @Override
     @Transactional(readOnly = true)
     public Page<PropertySummaryResponse> searchProperties(PropertySearchRequest request, Pageable pageable) {
+        String cacheKey = PropertySearchCacheKey.search(request, pageable);
+        Cache cache = cacheManager == null ? null : cacheManager.getCache(PROPERTY_SEARCH_CACHE);
+        if (cache != null) {
+            try {
+                CachedPropertySearchPage hit = cache.get(cacheKey, CachedPropertySearchPage.class);
+                if (hit != null) {
+                    return hit.toPage();
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Property-search cache read failed for key [{}]: {}", cacheKey, ex.getMessage());
+            }
+        }
+
         Specification<Property> spec = PropertySpecification.buildSearchSpec(
                 request.getCity(),
                 request.getNumGuests(),
@@ -136,12 +179,25 @@ public class PropertyServiceImpl implements PropertyService {
         // Apply sorting
         Pageable sortedPageable = applySorting(request.getSortBy(), pageable);
 
-        return propertyRepository.findAll(spec, sortedPageable)
+        Page<PropertySummaryResponse> result = propertyRepository.findAll(spec, sortedPageable)
                 .map(propertyMapper::toPropertySummaryResponse);
+
+        if (cache != null) {
+            try {
+                cache.put(cacheKey, CachedPropertySearchPage.from(result));
+            } catch (RuntimeException ex) {
+                log.warn("Property-search cache write failed for key [{}]: {}", cacheKey, ex.getMessage());
+            }
+        }
+        return result;
     }
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse addPhotos(UUID propertyId, List<String> photoUrls, UUID hostId) {
         Property property = getPropertyOwnedByHost(propertyId, hostId);
 
@@ -163,6 +219,10 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public PropertyResponse updateAmenities(UUID propertyId, Set<UUID> amenityIds, UUID hostId) {
         Property property = getPropertyOwnedByHost(propertyId, hostId);
         Set<Amenity> amenities = amenityRepository.findByIdIn(amenityIds);
@@ -173,6 +233,10 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true),
+            @CacheEvict(value = "property-detail", key = "#propertyId")
+    })
     public void deleteProperty(UUID propertyId, UUID actorId, boolean isAdmin) {
         Property property = propertyRepository.findById(propertyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Property not found with id: " + propertyId));
@@ -189,6 +253,7 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     @Transactional
+    @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true)
     public PropertyAvailabilityResponse blockAvailability(UUID propertyId, BlockAvailabilityRequest request, UUID hostId) {
         Property property = getPropertyOwnedByHost(propertyId, hostId);
 
@@ -216,6 +281,7 @@ public class PropertyServiceImpl implements PropertyService {
 
     @Override
     @Transactional
+    @CacheEvict(value = PROPERTY_SEARCH_CACHE, allEntries = true)
     public void unblockAvailability(UUID propertyId, UUID blockId, UUID hostId) {
         // Ensure host owns the property
         getPropertyOwnedByHost(propertyId, hostId);

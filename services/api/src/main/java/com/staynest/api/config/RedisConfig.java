@@ -3,6 +3,7 @@ package com.staynest.api.config;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.springframework.cache.support.NoOpCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -23,7 +24,7 @@ public class RedisConfig {
      * Production / Docker profile — uses Redis for distributed caching.
      */
     @Bean
-    @Profile("!dev")
+    @Profile("!dev && !test")
     public CacheManager redisCacheManager(RedisConnectionFactory redisConnectionFactory) {
         // Jackson 3 (Spring Boot 4): GenericJacksonJsonRedisSerializer is
         // the successor of GenericJackson2JsonRedisSerializer. Default
@@ -63,10 +64,24 @@ public class RedisConfig {
      * Dev profile — simple in-memory cache so Redis is not required locally.
      */
     @Bean
-    @Profile("dev")
+    @Profile("dev && !test")
     public CacheManager inMemoryCacheManager() {
         log.info("Dev profile: using in-memory cache (Redis not required)");
         return new ConcurrentMapCacheManager(
                 "property-search", "property-detail", "amenities");
+    }
+
+    /**
+     * Test profile — caching disabled. Integration tests insert rows through
+     * repositories directly, bypassing the service-layer evictions, and
+     * share one Spring context across test methods; a live cache (the dev
+     * in-memory one has no TTL) would serve stale search results between
+     * tests. Unit tests construct services directly and never consult a
+     * CacheManager bean, so they are unaffected either way.
+     */
+    @Bean
+    @Profile("test")
+    public CacheManager noOpCacheManager() {
+        return new NoOpCacheManager();
     }
 }

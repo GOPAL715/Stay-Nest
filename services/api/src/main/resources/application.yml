@@ -50,15 +50,19 @@ spring:
       fail-on-unknown-properties: false
     default-property-inclusion: non_null
 
-  redis:
-    host: ${REDIS_HOST:localhost}
-    port: ${REDIS_PORT:6379}
-    timeout: 2000ms
-    lettuce:
-      pool:
-        max-active: 8
-        max-idle: 8
-        min-idle: 2
+  # Boot 3+/4 property prefix is spring.data.redis — the old spring.redis
+  # prefix is silently ignored, which left REDIS_HOST unbound and had the
+  # in-container default dial localhost instead of the redis service.
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 2
 
 server:
   port: ${PORT:8080}

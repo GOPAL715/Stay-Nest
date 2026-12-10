@@ -44,6 +44,7 @@ class PropertyServiceImplTest {
     @Mock private AmenityRepository amenityRepository;
     @Mock private PropertyAvailabilityRepository availabilityRepository;
     @Mock private GeocodingService geocodingService;
+    @Mock private org.springframework.cache.CacheManager cacheManager;
 
     @InjectMocks
     private PropertyServiceImpl propertyService;
