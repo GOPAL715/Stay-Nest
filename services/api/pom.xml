@@ -241,11 +241,11 @@
 
             <!-- JaCoCo coverage: report on every build (target/site/jacoco),
                  gate enforced in the verify phase. The gate started at
-                 0.55 against a measured 59.9% baseline and was raised to
-                 0.70 once tests for reviews, host applications, messages,
-                 geocoding, email, rate limiting, the property factory and
-                 the MapStruct mapper brought the bundle to ~77% line
-                 (2026-12-10). See .specify/memory/tasks.md T140. -->
+                 0.55 against a measured 59.9% baseline, rose to 0.70 at
+                 ~77% (service-layer tests), and to 0.85 at ~89% once the
+                 standalone controller tests and the remaining service
+                 tests landed (2026-12-10). See .specify/memory/tasks.md
+                 T140. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -277,7 +277,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.70</minimum>
+                                            <minimum>0.85</minimum>
                                         </limit>
                                     </limits>
                                 </rule>

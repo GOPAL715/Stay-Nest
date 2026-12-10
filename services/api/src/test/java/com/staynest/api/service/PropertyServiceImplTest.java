@@ -6,6 +6,7 @@ import com.staynest.api.dto.request.UpdatePropertyRequest;
 import com.staynest.api.dto.response.PropertyAvailabilityResponse;
 import com.staynest.api.dto.response.PropertyResponse;
 import com.staynest.api.dto.response.PropertySummaryResponse;
+import com.staynest.api.entity.Amenity;
 import com.staynest.api.entity.Property;
 import com.staynest.api.entity.PropertyAvailability;
 import com.staynest.api.entity.User;
@@ -493,5 +494,262 @@ class PropertyServiceImplTest {
 
         assertThrows(ResourceNotFoundException.class,
                 () -> propertyService.unblockAvailability(pId, blockId, null));
+    }
+
+    // =========================================================================
+    // Additional coverage: geocoding paths, photos, amenities, delete,
+    // availability success paths (added 2026-12-10)
+    // =========================================================================
+
+    private User hostWithId(UUID id) {
+        User host = mockUser(id);
+        host.setId(id);
+        return host;
+    }
+
+    @Test
+    void submitForReview_success_movesDraftToPending() {
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(null, PropertyStatus.DRAFT);
+        PropertyResponse expected = mockPropertyResponse();
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(expected);
+
+        // host.getId() is null in mockProperty; pass null to match.
+        PropertyResponse result = propertyService.submitForReview(pId, null);
+
+        assertThat(result).isEqualTo(expected);
+        assertThat(property.getStatus()).isEqualTo(PropertyStatus.PENDING);
+        verify(propertyRepository).save(property);
+    }
+
+    @Test
+    void createListing_geocodesWhenRequestHasNoCoordinates() {
+        UUID hId = hostId();
+        User host = hostWithId(hId);
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        when(userRepository.findById(hId)).thenReturn(Optional.of(host));
+        when(propertyFactory.createDraft(any(), eq(host))).thenReturn(property);
+        when(geocodingService.geocode(any())).thenReturn(Optional.of(
+                new com.staynest.api.dto.GeoCoordinates(new BigDecimal("19.0760"), new BigDecimal("72.8777"), "Mumbai", false)));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+
+        propertyService.createListing(createRequest(), hId);
+
+        assertThat(property.getLatitude()).isEqualByComparingTo("19.0760");
+        assertThat(property.getLongitude()).isEqualByComparingTo("72.8777");
+    }
+
+    @Test
+    void createListing_skipsGeocodeWhenCoordinatesProvided() {
+        UUID hId = hostId();
+        User host = hostWithId(hId);
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        when(userRepository.findById(hId)).thenReturn(Optional.of(host));
+        when(propertyFactory.createDraft(any(), eq(host))).thenReturn(property);
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+        CreatePropertyRequest request = CreatePropertyRequest.builder()
+                .latitude(new BigDecimal("1.5")).longitude(new BigDecimal("2.5")).build();
+
+        propertyService.createListing(request, hId);
+
+        verify(geocodingService, never()).geocode(any());
+    }
+
+    @Test
+    void updateListing_activeOwnedProperty_throwsBusinessRule() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.ACTIVE);
+        property.getHost().setId(hId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+                () -> propertyService.updateListing(pId, UpdatePropertyRequest.builder().build(), hId));
+        assertThat(ex.getMessage()).contains("active or suspended");
+    }
+
+    @Test
+    void updateListing_notOwner_throwsAccessDenied() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        property.getHost().setId(hId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+
+        assertThrows(AccessDeniedException.class,
+                () -> propertyService.updateListing(pId, UpdatePropertyRequest.builder().build(), UUID.randomUUID()));
+    }
+
+    @Test
+    void updateListing_keepsExistingCoordinatesWithoutGeocodingWhenAddressUnchanged() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        property.getHost().setId(hId);
+        property.setCoordinates(new BigDecimal("10.0"), new BigDecimal("20.0"));
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+        // Sparse request: no coordinates, no address fields.
+        UpdatePropertyRequest request = UpdatePropertyRequest.builder().title("Only title changes").build();
+
+        propertyService.updateListing(pId, request, hId);
+
+        verify(geocodingService, never()).geocode(any());
+        assertThat(property.getLatitude()).isEqualByComparingTo("10.0");
+    }
+
+    @Test
+    void addPhotos_firstPhotoIsCoverRestAreOrderedAfterExisting() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        property.getHost().setId(hId);
+        // Builder-created entities have a null photos collection (the field
+        // initializer is ignored by Lombok's SuperBuilder); JPA would supply
+        // an empty list. Mirror that here.
+        org.springframework.test.util.ReflectionTestUtils.setField(property, "photos", new java.util.ArrayList<>());
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+
+        propertyService.addPhotos(pId, List.of("https://img/1.jpg", "https://img/2.jpg"), hId);
+
+        assertThat(property.getPhotos()).hasSize(2);
+        assertThat(property.getPhotos().get(0).isCover()).isTrue();
+        assertThat(property.getPhotos().get(1).isCover()).isFalse();
+        assertThat(property.getPhotos().get(1).getDisplayOrder()).isEqualTo(1);
+    }
+
+    @Test
+    void updateAmenities_replacesSet() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        UUID amenityId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        property.getHost().setId(hId);
+        Amenity amenity = Amenity.builder().name("Pool").build();
+        amenity.setId(amenityId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(amenityRepository.findByIdIn(Set.of(amenityId))).thenReturn(Set.of(amenity));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+
+        propertyService.updateAmenities(pId, Set.of(amenityId), hId);
+
+        assertThat(property.getAmenities()).containsExactly(amenity);
+        verify(propertyRepository).save(property);
+    }
+
+    @Test
+    void deleteProperty_ownerAndAdminAllowedStrangerDenied() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property owned = mockProperty(hId, PropertyStatus.ACTIVE);
+        owned.getHost().setId(hId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(owned));
+        when(propertyRepository.save(owned)).thenReturn(owned);
+
+        propertyService.deleteProperty(pId, hId, false);
+        assertThat(owned.getStatus()).isEqualTo(PropertyStatus.SUSPENDED);
+
+        // Admin (non-owner) is allowed via isAdmin flag.
+        Property other = mockProperty(hId, PropertyStatus.ACTIVE);
+        other.getHost().setId(hId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(other));
+        propertyService.deleteProperty(pId, UUID.randomUUID(), true);
+        assertThat(other.getStatus()).isEqualTo(PropertyStatus.SUSPENDED);
+
+        // Stranger without admin flag is denied.
+        assertThrows(AccessDeniedException.class,
+                () -> propertyService.deleteProperty(pId, UUID.randomUUID(), false));
+    }
+
+    @Test
+    void deleteProperty_notFoundThrows() {
+        when(propertyRepository.findById(any())).thenReturn(Optional.empty());
+        assertThrows(ResourceNotFoundException.class,
+                () -> propertyService.deleteProperty(UUID.randomUUID(), UUID.randomUUID(), true));
+    }
+
+    @Test
+    void blockAvailability_successSavesBlockedRange() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.ACTIVE);
+        property.getHost().setId(hId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        LocalDate start = LocalDate.of(2027, 3, 1);
+        LocalDate end = LocalDate.of(2027, 3, 10);
+        when(availabilityRepository.findOverlapping(pId, start, end)).thenReturn(List.of());
+        var expected = com.staynest.api.dto.response.PropertyAvailabilityResponse.builder()
+                .startDate(start).endDate(end).reason(AvailabilityBlockReason.BLOCKED).build();
+        when(propertyMapper.toPropertyAvailabilityResponse(any(PropertyAvailability.class))).thenReturn(expected);
+
+        var result = propertyService.blockAvailability(pId,
+                BlockAvailabilityRequest.builder().startDate(start).endDate(end).build(), hId);
+
+        assertThat(result).isEqualTo(expected);
+        verify(availabilityRepository).save(any(PropertyAvailability.class));
+    }
+
+    @Test
+    void unblockAvailability_successDeletesBlock() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        UUID blockId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.ACTIVE);
+        property.getHost().setId(hId);
+        property.setId(pId);
+        PropertyAvailability block = PropertyAvailability.builder()
+                .property(property).startDate(LocalDate.of(2027, 3, 1)).endDate(LocalDate.of(2027, 3, 10))
+                .reason(AvailabilityBlockReason.BLOCKED).build();
+        block.setId(blockId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(availabilityRepository.findById(blockId)).thenReturn(Optional.of(block));
+
+        propertyService.unblockAvailability(pId, blockId, hId);
+
+        verify(availabilityRepository).delete(block);
+    }
+
+    @Test
+    void unblockAvailability_blockOfOtherPropertyThrows() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.ACTIVE);
+        property.getHost().setId(hId);
+        property.setId(pId);
+        Property otherProperty = mockProperty(hId, PropertyStatus.ACTIVE);
+        otherProperty.setId(UUID.randomUUID());
+        PropertyAvailability block = PropertyAvailability.builder()
+                .property(otherProperty).reason(AvailabilityBlockReason.BLOCKED).build();
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(availabilityRepository.findById(any())).thenReturn(Optional.of(block));
+
+        // The impl distinguishes this from the BOOKED-block case: a block
+        // belonging to another property is an access-denied, not a rule error.
+        assertThrows(AccessDeniedException.class,
+                () -> propertyService.unblockAvailability(pId, UUID.randomUUID(), hId));
+        verify(availabilityRepository, never()).delete(any());
+    }
+
+    @Test
+    void getAvailabilityReturnsMappedBlocks() {
+        UUID pId = UUID.randomUUID();
+        PropertyAvailability block = PropertyAvailability.builder()
+                .startDate(LocalDate.of(2027, 3, 1)).endDate(LocalDate.of(2027, 3, 10))
+                .reason(AvailabilityBlockReason.BOOKED).build();
+        var expected = com.staynest.api.dto.response.PropertyAvailabilityResponse.builder()
+                .startDate(LocalDate.of(2027, 3, 1)).endDate(LocalDate.of(2027, 3, 10))
+                .reason(AvailabilityBlockReason.BOOKED).build();
+        when(availabilityRepository.findByPropertyIdOrderByStartDateAsc(pId)).thenReturn(List.of(block));
+        when(propertyMapper.toPropertyAvailabilityResponse(block)).thenReturn(expected);
+
+        assertThat(propertyService.getAvailability(pId)).containsExactly(expected);
     }
 }

@@ -375,7 +375,7 @@ cd services/api
 mvn verify   # runs the full suite, then the JaCoCo coverage gate
 ```
 
-Tests are JUnit 5 + Mockito service-layer tests plus embedded-PostgreSQL integration tests (auth cookies, payments lifecycle/concurrency, booking overlap, AI chat security). JaCoCo reports land in `target/site/jacoco`, and `mvn verify` enforces a bundle line-coverage gate of 70% (measured baseline 77% line / 329 tests after the 2026-12-10 test additions for reviews, host applications, messages, geocoding, email, rate limiting, the factory and the mapper). Test classes cover: `AuthServiceImpl`, `PropertyServiceImpl`, `BookingServiceImpl`, `AdminListingServiceImpl`, `AdminUserServiceImpl`, and `NotificationServiceImpl`.
+Tests are JUnit 5 + Mockito service-layer tests plus embedded-PostgreSQL integration tests (auth cookies, payments lifecycle/concurrency, booking overlap, AI chat security). JaCoCo reports land in `target/site/jacoco`, and `mvn verify` enforces a bundle line-coverage gate of 85% (measured 88.7% line / 407 tests, 2026-12-10: service tests for reviews/host-applications/messages/geocoding/email/rate-limiting/factory/mappers, standalone MockMvc controller tests, and Razorpay signature tests that caught a boolean-handling bug in the live gateway). Test classes cover: `AuthServiceImpl`, `PropertyServiceImpl`, `BookingServiceImpl`, `AdminListingServiceImpl`, `AdminUserServiceImpl`, and `NotificationServiceImpl`.
 
 The same checks run in GitHub Actions (`.github/workflows/ci.yml`) on every push to `main` and every pull request: backend `mvn verify`, plus lint/test/build for both frontend apps.
 
