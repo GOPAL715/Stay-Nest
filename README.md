@@ -1,6 +1,6 @@
 # StayNest
 
-An Airbnb-style property rental platform built as a full-stack monorepo. StayNest ships two React 19 frontends — a customer-facing web app and an admin/host portal — powered by a single Spring Boot 3.4.1 REST API backed by PostgreSQL.
+An Airbnb-style property rental platform built as a full-stack monorepo. StayNest ships two React 19 frontends — a customer-facing web app and an admin/host portal — powered by a single Spring Boot 4.2 REST API backed by PostgreSQL.
 
 ---
 
@@ -8,22 +8,22 @@ An Airbnb-style property rental platform built as a full-stack monorepo. StayNes
 
 | Layer | Technology |
 |---|---|
-| **Backend Language** | Java 21 |
-| **Backend Framework** | Spring Boot 3.4.1 |
+| **Backend Language** | Java 25 |
+| **Backend Framework** | Spring Boot 4.2 (Spring Framework 7, Jackson 3) |
 | **ORM** | Spring Data JPA / Hibernate |
-| **Database** | PostgreSQL 16 |
+| **Database** | PostgreSQL 18 (Docker) |
 | **Schema Migrations** | Liquibase (`.sql` changelogs) |
 | **Object Mapping** | MapStruct 1.6+ |
-| **Security** | Spring Security 6 + JJWT (JWT + Refresh Tokens) |
-| **API Documentation** | SpringDoc OpenAPI 3 (Swagger UI) |
-| **Testing** | JUnit 5 + Mockito |
+| **Security** | Spring Security 7 + JJWT (JWT + Refresh Tokens) |
+| **API Documentation** | SpringDoc OpenAPI 3.2 (Swagger UI) |
+| **Testing** | JUnit 5 + Mockito (backend), Vitest (frontends) |
 | **Build Tool** | Maven |
 | **Containerisation** | Docker + Docker Compose |
-| **Frontend Framework** | React 19 |
+| **Frontend Framework** | React 19.3 |
 | **Routing** | TanStack Router |
 | **Server State** | TanStack Query |
-| **Forms** | React Hook Form + Zod |
-| **Styling** | Tailwind CSS |
+| **Forms** | React Hook Form + Zod 4 |
+| **Styling** | Tailwind CSS 4 (CSS-first `@theme` config) |
 | **HTTP Client** | Native Fetch API with JWT interceptor |
 | **Map** | Leaflet + React-Leaflet (customer app) |
 | **Payments (bonus)** | Razorpay (test mode) |
@@ -44,7 +44,7 @@ staynest/
 │       ├── package.json
 │       └── vite.config.ts
 ├── services/
-│   └── api/               # Spring Boot 3.4.1 REST API
+│   └── api/               # Spring Boot 4.2 REST API
 │       ├── src/
 │       ├── pom.xml
 │       └── Dockerfile
@@ -60,9 +60,9 @@ staynest/
 
 | Tool | Version |
 |---|---|
-| Java | 21 |
+| Java | 25 |
 | Maven | 3.9+ |
-| Node.js | 20+ |
+| Node.js | 24 LTS (22.12+ also satisfies Vite 8 / Vitest 5 engines) |
 | Docker | latest |
 | Docker Compose | v2+ |
 
