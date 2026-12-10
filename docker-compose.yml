@@ -59,6 +59,14 @@ services:
       FRONTEND_CUSTOMER_URL: ${FRONTEND_CUSTOMER_URL:-http://localhost:5173}
       FRONTEND_ADMIN_URL: ${FRONTEND_ADMIN_URL:-http://localhost:5174}
       EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-true}
+      # Same-site hardened CSRF (see DEPLOY.md): set true together with
+      # VITE_CSRF_COOKIE_NAME=__Host-XSRF-TOKEN + SameSite=Lax on a
+      # single-domain HTTPS deployment. Default off (cross-site safe).
+      CSRF_COOKIE_HOST_PREFIX: ${CSRF_COOKIE_HOST_PREFIX:-false}
+      # Same-site deployments set both to Lax (see DEPLOY.md); the cross-site
+      # default (None) is preserved when unset.
+      REFRESH_COOKIE_SAME_SITE: ${REFRESH_COOKIE_SAME_SITE:-None}
+      CSRF_COOKIE_SAME_SITE: ${CSRF_COOKIE_SAME_SITE:-None}
       PAYMENTS_DEMO_MODE: ${PAYMENTS_DEMO_MODE:-true}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
@@ -147,6 +155,7 @@ services:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
         VITE_ADMIN_PORTAL_URL: ${VITE_ADMIN_PORTAL_URL:-http://localhost:5174}
         VITE_EMAIL_VERIFICATION_REQUIRED: ${VITE_EMAIL_VERIFICATION_REQUIRED:-true}
+        VITE_CSRF_COOKIE_NAME: ${VITE_CSRF_COOKIE_NAME:-XSRF-TOKEN}
     container_name: staynest-customer
     restart: unless-stopped
     profiles:
@@ -160,6 +169,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
+        VITE_CSRF_COOKIE_NAME: ${VITE_CSRF_COOKIE_NAME:-XSRF-TOKEN}
     container_name: staynest-admin
     restart: unless-stopped
     profiles:

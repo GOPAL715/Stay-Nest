@@ -111,6 +111,12 @@ app:
     csrf-cookie:
       same-site: ${CSRF_COOKIE_SAME_SITE:None}
       secure: ${CSRF_COOKIE_SECURE:true}
+      # Single-site hardening only: renames the cookie to __Host-XSRF-TOKEN
+      # (Path=/, Secure forced) so sibling subdomains cannot plant a known
+      # token. Requires HTTPS + same registrable domain for app and API, and
+      # frontends built with VITE_CSRF_COOKIE_NAME=__Host-XSRF-TOKEN.
+      # Leave false on the cross-site Vercel -> Render topology.
+      host-prefix: ${CSRF_COOKIE_HOST_PREFIX:false}
     # Per-endpoint attempt budgets over a shared window. Bounded windows, so a
     # user is never permanently locked out.
     rate-limit:

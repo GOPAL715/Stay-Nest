@@ -2,6 +2,8 @@
 
 interface ImportMetaEnv {
   readonly VITE_API_BASE_URL: string;
+  /** '__Host-XSRF-TOKEN' for same-site hardened deployments; unset = 'XSRF-TOKEN'. */
+  readonly VITE_CSRF_COOKIE_NAME?: string;
 }
 
 interface ImportMeta {

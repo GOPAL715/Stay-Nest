@@ -93,6 +93,34 @@ describe('csrf', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the response-body token when the cookie is not readable cross-origin', async () => {
+    // Cross-site deployment (Vercel frontend -> Render API): the XSRF cookie
+    // belongs to the API origin, so document.cookie on the frontend origin
+    // never contains it. The bootstrap response body is the only readable
+    // copy — this is the path real cloud deployments take.
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      jsonResponse({ success: true, data: { token: 'body-token' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(ensureCsrfToken()).resolves.toBe('body-token');
+    // Cached in memory: subsequent reads need no cookie and no new request.
+    expect(getCsrfToken()).toBe('body-token');
+    await expect(ensureCsrfToken()).resolves.toBe('body-token');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(document.cookie).not.toContain('body-token');
+  });
+
+  it('falls back to the cookie when the bootstrap body carries no token', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      setCookie(CSRF_COOKIE_NAME, 'cookie-token');
+      return jsonResponse({ success: true, data: {} });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(ensureCsrfToken()).resolves.toBe('cookie-token');
+  });
+
   it('resolves to null when the bootstrap request fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 500 })));
     await expect(ensureCsrfToken()).resolves.toBeNull();

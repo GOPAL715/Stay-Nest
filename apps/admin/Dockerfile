@@ -9,7 +9,11 @@ COPY . .
 
 # Vite bakes VITE_* values in at build time; they are browser-side URLs.
 ARG VITE_API_BASE_URL=http://localhost:8080
-ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+# '__Host-XSRF-TOKEN' only for same-site hardened deployments (API env
+# CSRF_COOKIE_HOST_PREFIX=true); default matches the cross-site cookie name.
+ARG VITE_CSRF_COOKIE_NAME=XSRF-TOKEN
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_CSRF_COOKIE_NAME=$VITE_CSRF_COOKIE_NAME
 
 RUN npm run build
 
