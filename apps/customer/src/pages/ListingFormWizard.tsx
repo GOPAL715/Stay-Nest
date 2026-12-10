@@ -1,5 +1,11 @@
-import { useState } from 'react';
-import { LocationPicker, type LocationValue } from '../components/LocationPicker';
+import { lazy, Suspense, useState } from 'react';
+import type { LocationValue } from '../components/LocationPicker';
+
+// Leaflet is only needed on the location step; lazy-load the picker (and
+// its CSS) instead of bundling it into the initial chunk.
+const LocationPicker = lazy(() =>
+  import('../components/LocationPicker').then((m) => ({ default: m.LocationPicker })),
+);
 import {
   BOOKING_MODES,
   CANCELLATION_POLICIES,
@@ -161,19 +167,27 @@ export function ListingFormWizard({ mode, initialForm, onSubmit }: ListingFormWi
                 />
               </div>
             </div>
-            <LocationPicker
-              key="listing-location-map"
-              addressLine1={form.addressLine1}
-              city={form.city}
-              state={form.state}
-              country={form.country}
-              value={
-                form.latitude != null && form.longitude != null
-                  ? { latitude: form.latitude, longitude: form.longitude }
-                  : null
+            <Suspense
+              fallback={
+                <div className="flex h-72 w-full items-center justify-center rounded-xl border border-gray-200 bg-gray-100 text-sm text-gray-500">
+                  Loading map…
+                </div>
               }
-              onChange={setLocation}
-            />
+            >
+              <LocationPicker
+                key="listing-location-map"
+                addressLine1={form.addressLine1}
+                city={form.city}
+                state={form.state}
+                country={form.country}
+                value={
+                  form.latitude != null && form.longitude != null
+                    ? { latitude: form.latitude, longitude: form.longitude }
+                    : null
+                }
+                onChange={setLocation}
+              />
+            </Suspense>
           </>
         )}
 

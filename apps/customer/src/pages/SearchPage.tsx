@@ -1,8 +1,14 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { PropertyCard } from '../components/PropertyCard';
-import { PropertyMap } from '../components/PropertyMap';
 import { PageLoader } from '../components/PageLoader';
+
+// Leaflet (~150 kB with CSS/images) is only needed for the map below the
+// results; loading it lazily keeps it out of the initial bundle. The
+// named-export component is adapted to React.lazy's default-export shape.
+const PropertyMap = lazy(() =>
+  import('../components/PropertyMap').then((m) => ({ default: m.PropertyMap })),
+);
 import { apiFetch } from '../services/apiFetch';
 import type { ApiEnvelope, PageResult, PropertySummary } from '../types/api';
 
@@ -149,7 +155,13 @@ export function SearchPage() {
       </form>
 
       <div className="mt-8">
-        <PropertyMap properties={results} />
+        <Suspense
+          fallback={
+            <div className="h-96 w-full animate-pulse rounded-xl border border-gray-200 bg-gray-100" />
+          }
+        >
+          <PropertyMap properties={results} />
+        </Suspense>
       </div>
 
       {isLoading && !data && <PageLoader message="Loading properties…" />}

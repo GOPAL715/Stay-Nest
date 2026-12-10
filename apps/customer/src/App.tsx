@@ -7,29 +7,56 @@ import {
   Link,
   Navigate,
 } from '@tanstack/react-router';
+import { lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { PageLoader } from './components/PageLoader';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
-import { SearchPage } from './pages/SearchPage';
-import { PropertyDetailPage } from './pages/PropertyDetailPage';
-import { MyTripsPage } from './pages/MyTripsPage';
-import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { VerifyEmailPage } from './pages/VerifyEmailPage';
-import { VerifyOtpPage } from './pages/VerifyOtpPage';
-import { BecomeHostPage } from './pages/BecomeHostPage';
-import { MyListingsPage } from './pages/MyListingsPage';
-import { ListingCreatePage } from './pages/ListingCreatePage';
-import { ListingEditPage } from './pages/ListingEditPage';
-import { HostBookingsPage } from './pages/HostBookingsPage';
-import { CalendarPage } from './pages/CalendarPage';
-import { TripDetailPage } from './pages/TripDetailPage';
-import { StaffPortalPage } from './pages/StaffPortalPage';
 import { NavLink } from './components/NavLink';
 import { AiChatWidget } from './components/AiChatWidget';
 import { RoleBadge } from './components/RoleBadge';
 import { isStaffRole } from './utils/roles';
+
+// Route-level code splitting: each page (and only its page) loads on first
+// navigation instead of bloating the initial bundle. The shell, guards and
+// chat widget stay static — they render on every authenticated page.
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const SearchPage = lazy(() => import('./pages/SearchPage').then((m) => ({ default: m.SearchPage })));
+const PropertyDetailPage = lazy(() =>
+  import('./pages/PropertyDetailPage').then((m) => ({ default: m.PropertyDetailPage })),
+);
+const MyTripsPage = lazy(() => import('./pages/MyTripsPage').then((m) => ({ default: m.MyTripsPage })));
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
+);
+const VerifyEmailPage = lazy(() =>
+  import('./pages/VerifyEmailPage').then((m) => ({ default: m.VerifyEmailPage })),
+);
+const VerifyOtpPage = lazy(() => import('./pages/VerifyOtpPage').then((m) => ({ default: m.VerifyOtpPage })));
+const BecomeHostPage = lazy(() =>
+  import('./pages/BecomeHostPage').then((m) => ({ default: m.BecomeHostPage })),
+);
+const MyListingsPage = lazy(() =>
+  import('./pages/MyListingsPage').then((m) => ({ default: m.MyListingsPage })),
+);
+const ListingCreatePage = lazy(() =>
+  import('./pages/ListingCreatePage').then((m) => ({ default: m.ListingCreatePage })),
+);
+const ListingEditPage = lazy(() =>
+  import('./pages/ListingEditPage').then((m) => ({ default: m.ListingEditPage })),
+);
+const HostBookingsPage = lazy(() =>
+  import('./pages/HostBookingsPage').then((m) => ({ default: m.HostBookingsPage })),
+);
+const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })));
+const TripDetailPage = lazy(() =>
+  import('./pages/TripDetailPage').then((m) => ({ default: m.TripDetailPage })),
+);
+const StaffPortalPage = lazy(() =>
+  import('./pages/StaffPortalPage').then((m) => ({ default: m.StaffPortalPage })),
+);
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isLoggedIn, isRestoring } = useAuth();
@@ -399,7 +426,9 @@ declare module '@tanstack/react-router' {
 export default function App() {
   return (
     <AuthProvider>
-      <RouterProvider router={router} />
+      <Suspense fallback={<PageLoader fullScreen />}>
+        <RouterProvider router={router} />
+      </Suspense>
     </AuthProvider>
   );
 }
