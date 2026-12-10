@@ -274,7 +274,10 @@ Two providers, selected by `AI_PROVIDER` (mirroring the payments demo/live split
 | Provider | Behaviour |
 |---|---|
 | `demo` (default) | Deterministic template answers. **No API key, no cost, works offline** — including the free-tier deployment. |
-| `openai-compatible` | A real LLM (OpenAI, Groq, OpenRouter, local Ollama, …) via `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL`. The model writes the prose; the structured suggestions still come from search. Any remote failure falls back to demo answers instead of erroring. |
+| `ollama` | A **local Ollama** model — free and private, no key. Install Ollama, run `ollama pull llama3.2:3b`, and set `AI_PROVIDER=ollama` (the local-dev defaults in `docker-compose.yml` / `.env.example` already do this: `http://localhost:11434/v1` on the host, `http://host.docker.internal:11434/v1` from the API container). |
+| `openai-compatible` | A hosted LLM (OpenAI, Groq, OpenRouter, …) via `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL`. |
+
+For the two LLM providers the model writes the prose; the structured suggestions still come from search, and any remote failure falls back to demo answers instead of erroring.
 
 ---
 

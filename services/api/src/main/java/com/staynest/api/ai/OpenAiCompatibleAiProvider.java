@@ -18,9 +18,10 @@ import java.util.StringJoiner;
 
 /**
  * LLM-backed concierge over any OpenAI-compatible chat-completions API
- * (OpenAI, Groq, OpenRouter, a local Ollama server, ...), configured by
- * {@code app.ai.provider=openai-compatible} plus base URL, API key and
- * model — see {@code application.yml} / {@code .env.example}.
+ * (a local Ollama server by default, or OpenAI/Groq/OpenRouter/...),
+ * configured by {@code app.ai.provider=openai-compatible} (or {@code ollama})
+ * plus base URL, API key and model — see {@code application.yml} /
+ * {@code .env.example}.
  *
  * <p>The model receives the same grounded context as the demo provider:
  * its system prompt lists the real properties the search layer found, and
@@ -28,9 +29,15 @@ import java.util.StringJoiner;
  * attached by the service regardless of what the prose says, so the UI
  * cards always link to genuine listings.
  *
- * <p>Every failure (missing key, timeout, upstream 5xx) surfaces as
+ * <p>Every failure (timeout, upstream 5xx) surfaces as
  * {@link AiProviderException}; the service then falls back to
  * {@link DemoAiProvider} instead of failing the request.
+ *
+ * <p>The API key is optional: local servers such as Ollama
+ * ({@code http://localhost:11434/v1}, model e.g. {@code llama3.2:3b})
+ * ignore authentication, so no {@code Authorization} header is sent when
+ * {@code AI_API_KEY} is blank. Selecting {@code AI_PROVIDER=ollama} in
+ * configuration resolves to this provider.
  */
 @Component
 @Slf4j
@@ -42,9 +49,9 @@ public class OpenAiCompatibleAiProvider implements AiChatProvider {
     private final String model;
 
     public OpenAiCompatibleAiProvider(
-            @Value("${app.ai.openai.base-url:https://api.openai.com/v1}") String baseUrl,
+            @Value("${app.ai.openai.base-url:http://localhost:11434/v1}") String baseUrl,
             @Value("${app.ai.openai.api-key:}") String apiKey,
-            @Value("${app.ai.openai.model:gpt-4o-mini}") String model,
+            @Value("${app.ai.openai.model:llama3.2:3b}") String model,
             ObjectMapper objectMapper) {
         this.apiKey = apiKey;
         this.model = model;
@@ -66,15 +73,16 @@ public class OpenAiCompatibleAiProvider implements AiChatProvider {
 
     @Override
     public String complete(AiChatContext context) {
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new AiProviderException("AI API key is not configured (AI_API_KEY)");
-        }
         try {
             String requestBody = objectMapper.writeValueAsString(buildRequest(context));
-            String responseBody = restClient.post()
+            RestClient.RequestBodySpec request = restClient.post()
                     .uri("/chat/completions")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .header("Authorization", "Bearer " + apiKey)
+                    .contentType(MediaType.APPLICATION_JSON);
+            // Ollama and other local servers need no key; hosted APIs do.
+            if (apiKey != null && !apiKey.isBlank()) {
+                request.header("Authorization", "Bearer " + apiKey);
+            }
+            String responseBody = request
                     .body(requestBody)
                     .retrieve()
                     .body(String.class);

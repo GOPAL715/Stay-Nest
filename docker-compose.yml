@@ -57,10 +57,14 @@ services:
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       # Separate from the API key secret: Razorpay signs webhooks with it.
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
-      AI_PROVIDER: ${AI_PROVIDER:-demo}
-      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      # Local dev defaults to a host Ollama server (install Ollama on the
+      # host, then `ollama pull llama3.2:3b`). host.docker.internal reaches the host
+      # from the container on Docker Desktop; on Linux Ollama must bind
+      # 0.0.0.0 (OLLAMA_HOST) or be reached via host-gateway networking.
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AI_BASE_URL: ${AI_BASE_URL:-http://host.docker.internal:11434/v1}
       AI_API_KEY: ${AI_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      AI_MODEL: ${AI_MODEL:-llama3.2:3b}
       AI_CHAT_RATE_LIMIT: ${AI_CHAT_RATE_LIMIT:-20}
       AI_CHAT_WINDOW_SECONDS: ${AI_CHAT_WINDOW_SECONDS:-60}
       REDIS_HOST: ${REDIS_HOST:-localhost}

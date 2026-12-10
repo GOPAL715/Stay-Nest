@@ -137,6 +137,15 @@ public class AiChatServiceImpl implements AiChatService {
                 return provider;
             }
         }
+        // "ollama" is the common local case of the openai-compatible API:
+        // Ollama serves the same chat-completions shape on :11434/v1.
+        if ("ollama".equalsIgnoreCase(configuredProvider)) {
+            for (AiChatProvider provider : providers) {
+                if ("openai-compatible".equalsIgnoreCase(provider.name())) {
+                    return provider;
+                }
+            }
+        }
         return demoProvider;
     }
 

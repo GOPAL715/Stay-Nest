@@ -165,6 +165,28 @@ class AiChatServiceImplTest {
     }
 
     @Test
+    void ollamaAliasResolvesToOpenAiCompatibleProvider() {
+        AiChatProvider remote = mock(AiChatProvider.class);
+        when(remote.name()).thenReturn("openai-compatible");
+        when(remote.complete(any())).thenReturn("ollama reply");
+        AiChatServiceImpl ollamaService = new AiChatServiceImpl(
+                propertyService, propertyRepository, new ChatIntentExtractor(),
+                List.of(demoProvider, remote), demoProvider, rateLimitService);
+        ReflectionTestUtils.setField(ollamaService, "configuredProvider", "ollama");
+        ReflectionTestUtils.setField(ollamaService, "maxRequests", 20);
+        ReflectionTestUtils.setField(ollamaService, "windowSeconds", 60L);
+        when(rateLimitService.chatKey(userId.toString())).thenReturn("rl:ai-chat:" + userId);
+        when(rateLimitService.tryAcquire("rl:ai-chat:" + userId, 20, 60L)).thenReturn(true);
+        when(propertyRepository.findDistinctCitiesByStatus(PropertyStatus.ACTIVE))
+                .thenReturn(List.of("Goa"));
+
+        AiChatResponse response = ollamaService.chat(userId, request("hello"));
+
+        assertThat(response.getReply()).isEqualTo("ollama reply");
+        assertThat(response.getProvider()).isEqualTo("openai-compatible");
+    }
+
+    @Test
     void remoteProviderFailureFallsBackToDemoInsteadOfFailing() {
         AiChatProvider remote = mock(AiChatProvider.class);
         when(remote.name()).thenReturn("openai-compatible");

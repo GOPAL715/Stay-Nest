@@ -138,14 +138,17 @@ app:
     # Currency comes from server configuration, never from the client.
     currency: ${PAYMENTS_CURRENCY:INR}
   ai:
-    # Concierge provider: "demo" (built-in templates, no key/cost) or
-    # "openai-compatible" (any OpenAI-style chat-completions endpoint).
-    # A remote failure always falls back to the demo provider.
+    # Concierge provider: "demo" (built-in templates, no key/cost),
+    # "ollama" (local Ollama server, no key), or "openai-compatible"
+    # (any OpenAI-style chat-completions endpoint). A remote failure
+    # always falls back to the demo provider. The shipped default stays
+    # "demo" so keyless deployments (free tier) work out of the box;
+    # docker-compose/.env.example default local development to Ollama.
     provider: ${AI_PROVIDER:demo}
     openai:
-      base-url: ${AI_BASE_URL:https://api.openai.com/v1}
+      base-url: ${AI_BASE_URL:http://localhost:11434/v1}
       api-key: ${AI_API_KEY:}
-      model: ${AI_MODEL:gpt-4o-mini}
+      model: ${AI_MODEL:llama3.2:3b}
     rate-limit:
       max-requests: ${AI_CHAT_RATE_LIMIT:20}
       window-seconds: ${AI_CHAT_WINDOW_SECONDS:60}
