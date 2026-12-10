@@ -46,11 +46,27 @@ abstract class StandaloneControllerTestSupport {
                 return principal;
             }
         };
+        // CsrfToken parameters (AuthController#csrf) also resolve to null
+        // without the security filter chain; supply a fixed token.
+        HandlerMethodArgumentResolver csrfResolver = new HandlerMethodArgumentResolver() {
+            @Override
+            public boolean supportsParameter(MethodParameter parameter) {
+                return org.springframework.security.web.csrf.CsrfToken.class
+                        .isAssignableFrom(parameter.getParameterType());
+            }
+
+            @Override
+            public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
+                                          NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
+                return new org.springframework.security.web.csrf.DefaultCsrfToken(
+                        "X-XSRF-TOKEN", "_csrf", "test-csrf-token");
+            }
+        };
         return MockMvcBuilders.standaloneSetup(controllers)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 // Standalone setup does not register the Pageable resolver by
                 // default in Spring 7, which @PageableDefault endpoints need.
-                .setCustomArgumentResolvers(principalResolver,
+                .setCustomArgumentResolvers(principalResolver, csrfResolver,
                         new org.springframework.data.web.PageableHandlerMethodArgumentResolver())
                 .build();
     }

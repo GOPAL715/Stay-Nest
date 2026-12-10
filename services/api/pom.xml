@@ -241,11 +241,11 @@
 
             <!-- JaCoCo coverage: report on every build (target/site/jacoco),
                  gate enforced in the verify phase. The gate started at
-                 0.55 against a measured 59.9% baseline, rose to 0.70 at
-                 ~77% (service-layer tests), and to 0.85 at ~89% once the
-                 standalone controller tests and the remaining service
-                 tests landed (2026-12-10). See .specify/memory/tasks.md
-                 T140. -->
+                 0.55 against a measured 59.9% baseline, rose stepwise
+                 (0.70 at ~77%, 0.85 at ~89%) and sits at 0.88 against a
+                 measured ~91% after the Auth/Payment controller tests,
+                 Razorpay order/refund seam tests, User entity and
+                 DemoAiProvider tests (2026-12-10). See tasks.md T140. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -277,7 +277,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.85</minimum>
+                                            <minimum>0.88</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
