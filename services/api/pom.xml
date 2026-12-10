@@ -147,27 +147,16 @@
              Runs a REAL PostgreSQL 16 server process so exclusion-constraint and
              concurrency behaviour can be verified against the actual database
              engine. Test scope only — never present at runtime.
-             Binary artifacts for other platforms are excluded so the build does
-             not pull unused OS images. -->
+             The zonky parent brings the binary artifact for the host OS via its
+             own profiles; the explicit windows-amd64 dependency below covers
+             local Windows development. Linux CI gets its binaries from that
+             same OS-profile mechanism — do NOT exclude them here, or the
+             integration tests cannot run on Linux at all. -->
         <dependency>
             <groupId>io.zonky.test</groupId>
             <artifactId>embedded-postgres</artifactId>
             <version>${embedded-postgres.version}</version>
             <scope>test</scope>
-            <exclusions>
-                <exclusion>
-                    <groupId>io.zonky.test.postgres</groupId>
-                    <artifactId>embedded-postgres-binaries-darwin-amd64</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>io.zonky.test.postgres</groupId>
-                    <artifactId>embedded-postgres-binaries-linux-amd64</artifactId>
-                </exclusion>
-                <exclusion>
-                    <groupId>io.zonky.test.postgres</groupId>
-                    <artifactId>embedded-postgres-binaries-linux-amd64-alpine</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>io.zonky.test.postgres</groupId>
@@ -248,6 +237,54 @@
                         <include>**/*IT.java</include>
                     </includes>
                 </configuration>
+            </plugin>
+
+            <!-- JaCoCo coverage: report on every build (target/site/jacoco),
+                 gate enforced in the verify phase. Measured baseline at
+                 introduction: 59.9% line overall (service/impl 58.6%;
+                 controllers are the main uncovered layer). The 0.55 gate
+                 sits just below that baseline to catch regressions; raise
+                 it towards the 0.70 target as controller tests are added.
+                 See .specify/memory/tasks.md T140. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>coverage-gate</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.55</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
