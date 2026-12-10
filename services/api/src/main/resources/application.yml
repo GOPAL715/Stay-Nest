@@ -137,6 +137,18 @@ app:
     demo-signing-secret: ${PAYMENTS_DEMO_SIGNING_SECRET:demo-only-local-signing-secret}
     # Currency comes from server configuration, never from the client.
     currency: ${PAYMENTS_CURRENCY:INR}
+  ai:
+    # Concierge provider: "demo" (built-in templates, no key/cost) or
+    # "openai-compatible" (any OpenAI-style chat-completions endpoint).
+    # A remote failure always falls back to the demo provider.
+    provider: ${AI_PROVIDER:demo}
+    openai:
+      base-url: ${AI_BASE_URL:https://api.openai.com/v1}
+      api-key: ${AI_API_KEY:}
+      model: ${AI_MODEL:gpt-4o-mini}
+    rate-limit:
+      max-requests: ${AI_CHAT_RATE_LIMIT:20}
+      window-seconds: ${AI_CHAT_WINDOW_SECONDS:60}
 
 management:
   endpoint:
