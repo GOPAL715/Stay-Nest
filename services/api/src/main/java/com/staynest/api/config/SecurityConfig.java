@@ -21,7 +21,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.cors.CorsConfigurationSource;
 
@@ -128,8 +128,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/reset-password")
                         .requireCsrfProtectionMatcher(
                                 new OrRequestMatcher(
-                                        new AntPathRequestMatcher("/api/v1/auth/refresh"),
-                                        new AntPathRequestMatcher("/api/v1/auth/logout"))))
+                                        PathPatternRequestMatcher.pathPattern("/api/v1/auth/refresh"),
+                                        PathPatternRequestMatcher.pathPattern("/api/v1/auth/logout"))))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -191,16 +191,20 @@ public class SecurityConfig {
         // browsers alongside Secure, so the two are kept consistent rather than
         // trusting configuration that could produce a rejected cookie.
         boolean forceSecure = csrfCookieSecure || "None".equalsIgnoreCase(csrfCookieSameSite);
-        repository.setSecure(forceSecure);
-        repository.setCookieMaxAge(-1); // session-scoped, matching the cookie repository default
-        repository.setCookieCustomizer(cookie -> cookie.sameSite(csrfCookieSameSite));
+        // Spring Security 7 removed setSecure/setCookieMaxAge: cookie
+        // attributes now go through the ResponseCookie customizer. maxAge -1
+        // keeps the cookie session-scoped, as before.
+        repository.setCookieCustomizer(cookie -> cookie
+                .sameSite(csrfCookieSameSite)
+                .secure(forceSecure)
+                .maxAge(-1));
         return repository;
     }
 
     @Bean
     public AuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(userDetailsService);
+        // Spring Security 7: user details service is a constructor argument.
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder());
         return provider;
     }

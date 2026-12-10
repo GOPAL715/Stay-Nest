@@ -23,7 +23,7 @@ import com.staynest.api.repository.RefundRepository;
 import com.staynest.api.service.PaymentIdempotencyService;
 import com.staynest.api.service.PaymentService;
 import com.staynest.api.webhook.WebhookProcessingResult;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.json.JSONObject;

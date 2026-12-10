@@ -41,8 +41,11 @@ spring:
             enable: ${MAIL_SMTP_STARTTLS:false}
 
   jackson:
-    serialization:
-      write-dates-as-timestamps: false
+    # Jackson 3 (Spring Boot 4): WRITE_DATES_AS_TIMESTAMPS moved from
+    # SerializationFeature to DateTimeFeature, bound under datatype.datetime.
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
     deserialization:
       fail-on-unknown-properties: false
     default-property-inclusion: non_null

@@ -1,6 +1,6 @@
 package com.staynest.api.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.staynest.api.entity.PaymentIdempotencyKey;
 import com.staynest.api.entity.User;
 import com.staynest.api.exception.BusinessRuleException;
