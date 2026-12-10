@@ -3,11 +3,13 @@ package com.staynest.api.dto.request;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Request to add a new amenity to the master list")
 public class CreateAmenityRequest {
 

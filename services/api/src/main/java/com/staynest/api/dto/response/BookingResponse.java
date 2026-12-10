@@ -3,6 +3,7 @@ package com.staynest.api.dto.response;
 import com.staynest.api.enums.BookingStatus;
 import com.staynest.api.enums.CancellationPolicy;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -12,6 +13,7 @@ import java.util.UUID;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Booking detail response")
 public class BookingResponse {
 
@@ -42,6 +44,7 @@ public class BookingResponse {
 
     @Getter
     @Builder
+    @AllArgsConstructor
     @Schema(description = "Itemised price breakdown in paise and INR")
     public static class PriceBreakdownResponse {
 

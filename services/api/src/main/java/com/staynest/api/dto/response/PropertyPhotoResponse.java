@@ -1,6 +1,7 @@
 package com.staynest.api.dto.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -8,6 +9,7 @@ import java.util.UUID;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Property photo")
 public class PropertyPhotoResponse {
 

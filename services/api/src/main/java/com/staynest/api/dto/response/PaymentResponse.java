@@ -1,6 +1,7 @@
 package com.staynest.api.dto.response;
 
 import com.staynest.api.enums.PaymentStatus;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -9,6 +10,7 @@ import java.util.UUID;
 
 @Getter
 @Builder
+@AllArgsConstructor
 public class PaymentResponse {
     private UUID id;
     private UUID bookingId;
@@ -37,6 +39,7 @@ public class PaymentResponse {
     /** The payment id + signature the browser echoes back to /verify. */
     @Getter
     @Builder
+    @AllArgsConstructor
     public static class DemoCheckout {
         private String paymentId;
         private String signature;

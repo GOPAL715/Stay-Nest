@@ -1,11 +1,13 @@
 package com.staynest.api.dto.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Authentication response containing the access token and user details. "
         + "The refresh token is never included here — it is delivered only as an HttpOnly cookie.")
 public class AuthResponse {

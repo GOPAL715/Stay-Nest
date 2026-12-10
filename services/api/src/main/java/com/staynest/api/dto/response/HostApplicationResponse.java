@@ -2,6 +2,7 @@ package com.staynest.api.dto.response;
 
 import com.staynest.api.enums.HostApplicationStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -10,6 +11,7 @@ import java.util.UUID;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Host application response")
 public class HostApplicationResponse {
 

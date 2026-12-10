@@ -4,6 +4,7 @@ import com.staynest.api.enums.BookingMode;
 import com.staynest.api.enums.PropertyStatus;
 import com.staynest.api.enums.PropertyType;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -12,6 +13,7 @@ import java.util.UUID;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Property summary for search results / listing cards")
 public class PropertySummaryResponse {
 

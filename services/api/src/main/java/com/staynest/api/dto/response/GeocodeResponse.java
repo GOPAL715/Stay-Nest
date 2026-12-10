@@ -1,6 +1,7 @@
 package com.staynest.api.dto.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -8,6 +9,7 @@ import java.math.BigDecimal;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Geocoded coordinates for an address")
 public class GeocodeResponse {
 
