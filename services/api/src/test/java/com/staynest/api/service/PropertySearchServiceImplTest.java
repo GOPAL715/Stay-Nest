@@ -610,5 +610,67 @@ class PropertySearchServiceImplTest {
             verify(propertyRepository, org.mockito.Mockito.times(2))
                     .findAll(any(Specification.class), any(Pageable.class));
         }
+
+        @Test
+        @DisplayName("Cache read failure degrades to a database query")
+        void cacheReadFailure_fallsBackToRepository() {
+            Cache cache = org.mockito.Mockito.mock(Cache.class);
+            org.mockito.Mockito.when(cacheManager.getCache("property-search")).thenReturn(cache);
+            org.mockito.Mockito.when(cache.get(anyString(), eq(com.staynest.api.util.CachedPropertySearchPage.class)))
+                    .thenThrow(new RuntimeException("redis down"));
+            Property property = activeProperty("Mumbai", 200000L);
+            given(propertyRepository.findAll(any(Specification.class), any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(property)));
+            given(propertyMapper.toPropertySummaryResponse(property))
+                    .willReturn(summaryResponse(UUID.randomUUID(), "Villa", 200000L));
+
+            var result = propertyService.searchProperties(
+                    PropertySearchRequest.builder().city("Mumbai").build(), PageRequest.of(0, 12));
+
+            assertThat(result.getContent()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Cache write failure does not fail the search")
+        void cacheWriteFailure_stillReturnsResult() {
+            Cache cache = org.mockito.Mockito.mock(Cache.class);
+            org.mockito.Mockito.when(cacheManager.getCache("property-search")).thenReturn(cache);
+            org.mockito.Mockito.doThrow(new RuntimeException("redis down"))
+                    .when(cache).put(anyString(), any());
+            Property property = activeProperty("Mumbai", 200000L);
+            given(propertyRepository.findAll(any(Specification.class), any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(property)));
+            given(propertyMapper.toPropertySummaryResponse(property))
+                    .willReturn(summaryResponse(UUID.randomUUID(), "Villa", 200000L));
+
+            var result = propertyService.searchProperties(
+                    PropertySearchRequest.builder().city("Mumbai").build(), PageRequest.of(0, 12));
+
+            assertThat(result.getContent()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Null CacheManager (manual construction) searches without caching")
+        void nullCacheManager_searchWorksUncached() {
+            // CacheManager is legitimately null only when the impl is built
+            // by hand (unit tests); Spring always injects one in production.
+            var uncached = new PropertyServiceImpl(propertyRepository, propertyFactory, propertyMapper,
+                    userRepository, amenityRepository, availabilityRepository, null, null);
+            Property property = activeProperty("Mumbai", 200000L);
+            given(propertyRepository.findAll(any(Specification.class), any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(property)));
+            given(propertyMapper.toPropertySummaryResponse(property))
+                    .willReturn(summaryResponse(UUID.randomUUID(), "Villa", 200000L));
+
+            var result = uncached.searchProperties(
+                    PropertySearchRequest.builder().city("Mumbai").sortBy(null).build(), PageRequest.of(0, 12));
+
+            assertThat(result.getContent()).hasSize(1);
+            // sortBy=null must fall through applySorting's default ("newest").
+            org.mockito.ArgumentCaptor<Pageable> captor =
+                    org.mockito.ArgumentCaptor.forClass(Pageable.class);
+            verify(propertyRepository).findAll(any(Specification.class), captor.capture());
+            assertThat(captor.getValue().getSort().getOrderFor("createdAt").isDescending()).isTrue();
+        }
     }
 }

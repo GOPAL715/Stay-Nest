@@ -752,4 +752,78 @@ class PropertyServiceImplTest {
 
         assertThat(propertyService.getAvailability(pId)).containsExactly(expected);
     }
+
+    // ── Geocoding branches on update (2026-12-10) ───────────────────────────
+
+    private UpdatePropertyRequest fullUpdateRequest() {
+        return UpdatePropertyRequest.builder()
+                .title("Updated Title").description("Updated description")
+                .propertyType(PropertyType.APARTMENT)
+                .addressLine1("456 New St").city("Delhi").state("DL").country("India")
+                .maxGuests(3).bedrooms(2).bathrooms(BigDecimal.ONE).beds(2)
+                .basePricePerNight(300000L).cleaningFee(60000L)
+                .bookingMode(BookingMode.INSTANT_BOOK).cancellationPolicy(CancellationPolicy.MODERATE)
+                .build();
+    }
+
+    @Test
+    void updateListing_requestCoordinatesSkipGeocoding() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        property.getHost().setId(hId);
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+        UpdatePropertyRequest request = UpdatePropertyRequest.builder()
+                .title("T").latitude(new BigDecimal("1.0")).longitude(new BigDecimal("2.0"))
+                .build();
+
+        propertyService.updateListing(pId, request, hId);
+
+        verify(geocodingService, never()).geocode(any());
+    }
+
+    @Test
+    void updateListing_addressChangedGeocodesAndReplacesCoordinates() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        property.getHost().setId(hId);
+        property.setCoordinates(new BigDecimal("10.0"), new BigDecimal("20.0"));
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+        when(geocodingService.geocode(any())).thenReturn(Optional.of(
+                new com.staynest.api.dto.GeoCoordinates(new BigDecimal("28.6139"), new BigDecimal("77.2090"), "Delhi", false)));
+
+        propertyService.updateListing(pId, fullUpdateRequest(), hId);
+
+        assertThat(property.getLatitude()).isEqualByComparingTo("28.6139");
+        assertThat(property.getLongitude()).isEqualByComparingTo("77.2090");
+        verify(geocodingService).geocode(any());
+    }
+
+    @Test
+    void updateListing_postalCodeOnlyChangeStillGeocodes() {
+        UUID hId = hostId();
+        UUID pId = UUID.randomUUID();
+        Property property = mockProperty(hId, PropertyStatus.DRAFT);
+        property.getHost().setId(hId);
+        property.setCoordinates(new BigDecimal("10.0"), new BigDecimal("20.0"));
+        when(propertyRepository.findById(pId)).thenReturn(Optional.of(property));
+        when(propertyRepository.save(property)).thenReturn(property);
+        when(propertyMapper.toPropertyResponse(property)).thenReturn(mockPropertyResponse());
+        when(geocodingService.geocode(any())).thenReturn(Optional.of(
+                new com.staynest.api.dto.GeoCoordinates(new BigDecimal("11.1"), new BigDecimal("22.2"), "Pincode", false)));
+        // Only postalCode set among address fields: every earlier || operand
+        // is false, so the last one must be what triggers the geocode.
+        UpdatePropertyRequest request = UpdatePropertyRequest.builder()
+                .title("T").postalCode("110001").build();
+
+        propertyService.updateListing(pId, request, hId);
+
+        verify(geocodingService).geocode(any());
+        assertThat(property.getLatitude()).isEqualByComparingTo("11.1");
+    }
 }

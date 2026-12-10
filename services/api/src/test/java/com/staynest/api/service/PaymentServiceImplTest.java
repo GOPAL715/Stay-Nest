@@ -811,4 +811,53 @@ class PaymentServiceImplTest {
         when(paymentRepository.findByBookingId(bookingId)).thenReturn(Optional.empty());
         assertThat(service.getPaymentByBooking(bookingId, guestId)).isEmpty();
     }
+
+    // ── webhook edge cases (2026-12-10) ──────────────────────────────────────
+
+    @Test
+    void webhook_failedWithoutErrorDescriptionUsesDefaultReason() {
+        Booking booking = booking(BookingStatus.CONFIRMED, 100000L);
+        Payment payment = payment(booking, PaymentStatus.CREATED, "order_1");
+        stubWebhookReceipt();
+        when(gateway.verifyWebhookSignature(any(), any())).thenReturn(true);
+        when(paymentRepository.findByRazorpayOrderId("order_1")).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(payment.getId())).thenReturn(Optional.of(payment));
+        when(paymentRepository.saveAndFlush(payment)).thenReturn(payment);
+        String body = "{\"event\":\"payment.failed\",\"payload\":{\"payment\":{\"entity\":{"
+                + "\"id\":\"pay_9\",\"order_id\":\"order_1\"}}}}";
+
+        var result = service.handleWebhook(body, "sig");
+
+        assertThat(result.detail()).isEqualTo("applied");
+        assertThat(payment.getFailureReason()).isEqualTo("payment.failed");
+    }
+
+    @Test
+    void webhook_explicitEventIdsArePreferredForDeduplication() {
+        stubWebhookReceipt();
+        when(gateway.verifyWebhookSignature(any(), any())).thenReturn(true);
+        when(paymentRepository.findByRazorpayOrderId(any())).thenReturn(Optional.empty());
+
+        service.handleWebhook("{\"id\":\"evt_top\",\"event\":\"payment.captured\",\"event_id\":\"evt_42\","
+                + "\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_9\",\"order_id\":\"order_1\"}}}}", "sig");
+        service.handleWebhook("{\"id\":\"evt_43\",\"event\":\"payment.captured\","
+                + "\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_9\",\"order_id\":\"order_1\"}}}}", "sig");
+
+        var captor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(providerEventRepository, org.mockito.Mockito.times(2))
+                .existsByProviderAndEventId(eq("RAZORPAY"), captor.capture());
+        assertThat(captor.getAllValues()).containsExactly(
+                "payment.captured:evt_42", "payment.captured:evt_43");
+    }
+
+    @Test
+    void webhook_missingPayloadNodesFailAsMissingOrderId() {
+        stubWebhookReceipt();
+        when(gateway.verifyWebhookSignature(any(), any())).thenReturn(true);
+
+        var result = service.handleWebhook("{\"event\":\"payment.captured\",\"payload\":{}}", "sig");
+
+        assertThat(result.outcome()).isEqualTo(WebhookProcessingResult.Outcome.FAILED);
+        assertThat(result.detail()).isEqualTo("missing order id");
+    }
 }

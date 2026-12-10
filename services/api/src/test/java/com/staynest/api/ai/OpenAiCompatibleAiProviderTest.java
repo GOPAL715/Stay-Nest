@@ -30,6 +30,9 @@ class OpenAiCompatibleAiProviderTest {
     private final AtomicReference<String> capturedBody = new AtomicReference<>();
     private final AtomicReference<String> capturedAuthorization = new AtomicReference<>();
     private final AtomicBoolean failWith500 = new AtomicBoolean(false);
+    /** ok | empty | emptychoices — selects the stubbed response shape. */
+    private final java.util.concurrent.atomic.AtomicReference<String> responseMode =
+            new java.util.concurrent.atomic.AtomicReference<>("ok");
 
     @BeforeEach
     void setUp() throws Exception {
@@ -39,7 +42,13 @@ class OpenAiCompatibleAiProviderTest {
             capturedAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             byte[] payload;
             int status;
-            if (failWith500.get()) {
+            if ("empty".equals(responseMode.get())) {
+                status = 200;
+                payload = new byte[0];
+            } else if ("emptychoices".equals(responseMode.get())) {
+                status = 200;
+                payload = "{\"choices\":[]}".getBytes(StandardCharsets.UTF_8);
+            } else if (failWith500.get()) {
                 status = 500;
                 payload = "{\"error\":\"boom\"}".getBytes(StandardCharsets.UTF_8);
             } else {
@@ -105,5 +114,40 @@ class OpenAiCompatibleAiProviderTest {
 
         assertThatThrownBy(() -> provider("").complete(context()))
                 .isInstanceOf(AiProviderException.class);
+    }
+
+    @Test
+    void nameIsOpenAiCompatible() {
+        assertThat(provider("").name()).isEqualTo("openai-compatible");
+    }
+
+    @Test
+    void emptyResponseBodyThrowsAiProviderException() {
+        responseMode.set("empty");
+
+        assertThatThrownBy(() -> provider("").complete(context()))
+                .isInstanceOf(AiProviderException.class)
+                .hasMessageContaining("empty response");
+    }
+
+    @Test
+    void noMessageContentThrowsAiProviderException() {
+        responseMode.set("emptychoices");
+
+        assertThatThrownBy(() -> provider("").complete(context()))
+                .isInstanceOf(AiProviderException.class)
+                .hasMessageContaining("no message content");
+    }
+
+    @Test
+    void noSuggestionsPromptStatesNoneMatched() {
+        var emptyContext = new AiChatContext(
+                List.of(new AiChatContext.AiConversationMessage("user", "villa in Goa")),
+                new ChatIntent("Goa", null, null, PropertyType.VILLA),
+                List.of(), List.of());
+
+        provider("").complete(emptyContext);
+
+        assertThat(capturedBody.get()).contains("No properties matched");
     }
 }

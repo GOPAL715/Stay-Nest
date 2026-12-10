@@ -7,8 +7,16 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 
+import com.razorpay.Order;
+import com.razorpay.OrderClient;
+import com.razorpay.PaymentClient;
+import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
+import com.razorpay.Refund;
 import org.json.JSONObject;
+import org.mockito.MockedConstruction;
+import org.mockito.Mockito;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -189,5 +197,39 @@ class RazorpayPaymentGatewayTest {
         assertThat(ex.getMessage()).isEqualTo("Refund failed at the payment provider");
         assertThat(ex.getMessage()).doesNotContain("SECRETABC");
         assertThat(ex.getCause()).isInstanceOf(RazorpayException.class);
+    }
+
+    /**
+     * The submit seams themselves, against a mock-constructed SDK client:
+     * verifies the gateway actually calls orders.create / payments.refund
+     * with the built request and returns the provider "id" field. Only the
+     * inner HTTP transport of the real SDK remains unexercised offline.
+     */
+    @Test
+    void submitSeamsCallSdkClientsAndReturnIds() throws Exception {
+        Order orderResponse = Mockito.mock(Order.class);
+        Mockito.when(orderResponse.get("id")).thenReturn("order_sdk_1");
+        Refund refundResponse = Mockito.mock(Refund.class);
+        Mockito.when(refundResponse.get("id")).thenReturn("rfnd_sdk_1");
+
+        OrderClient orders = Mockito.mock(OrderClient.class);
+        Mockito.when(orders.create(Mockito.any(JSONObject.class))).thenReturn(orderResponse);
+        PaymentClient payments = Mockito.mock(PaymentClient.class);
+        Mockito.when(payments.refund(Mockito.anyString(), Mockito.any(JSONObject.class)))
+                .thenReturn(refundResponse);
+
+        try (MockedConstruction<RazorpayClient> constructions = Mockito.mockConstruction(
+                RazorpayClient.class, (mock, context) -> {
+                    ReflectionTestUtils.setField(mock, "orders", orders);
+                    ReflectionTestUtils.setField(mock, "payments", payments);
+                })) {
+            RazorpayPaymentGateway gateway = gateway();
+
+            assertThat(gateway.createOrder(12345L, "INR", "booking-1")).isEqualTo("order_sdk_1");
+            assertThat(gateway.createRefund("pay_1", 500L, "booking-1")).isEqualTo("rfnd_sdk_1");
+            assertThat(constructions.constructed()).hasSize(2);
+        }
+        Mockito.verify(orders).create(Mockito.any(JSONObject.class));
+        Mockito.verify(payments).refund(Mockito.eq("pay_1"), Mockito.any(JSONObject.class));
     }
 }
