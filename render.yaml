@@ -1,0 +1,66 @@
+# Render Blueprint for the StayNest API.
+#
+# Apply from the Render dashboard: New > Blueprint, point it at this repo.
+# Render reads this file, prompts for every `sync: false` value below, and
+# creates the web service + Redis instance. Deploy the two Vercel frontends
+# first (see README "Deployment"), then fill in their URLs here so CORS and
+# email links point at the right origins.
+#
+# The database is intentionally NOT a Render Postgres: the documented
+# target is Supabase (free tier, no 30-day expiry). Paste its JDBC URL and
+# credentials when prompted:
+#   SPRING_DATASOURCE_URL=jdbc:postgresql://db.<project>.supabase.co:5432/postgres
+services:
+  - type: web
+    name: staynest-api
+    runtime: docker
+    plan: free
+    branch: main
+    rootDir: services/api
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      # Non-dev profile: Redis-backed cache + rate limiting (see below).
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_CUSTOMER_URL
+        sync: false
+      - key: FRONTEND_ADMIN_URL
+        sync: false
+      # Cloud demo defaults from README: no email gate, demo payments.
+      - key: EMAIL_VERIFICATION_REQUIRED
+        value: "false"
+      - key: PAYMENTS_DEMO_MODE
+        value: "true"
+      # Bootstrap admin, used only when no SUPER_ADMIN exists yet.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: staynest-redis
+          property: host
+      - key: REDIS_PORT
+        fromService:
+          type: keyvalue
+          name: staynest-redis
+          property: port
+
+  # Cache + rate-limit store. Internal-only (empty ipAllowList): the API
+  # reaches it over Render's private network via the host/port above.
+  # Data is ephemeral by design (10-60 min TTLs, bounded rate windows).
+  - type: keyvalue
+    name: staynest-redis
+    plan: free
+    ipAllowList: []

@@ -134,6 +134,39 @@ services:
       timeout: 5s
       retries: 5
 
+  # Optional: containerised frontends (nginx serving the production build).
+  # Start with: docker compose --profile web up -d --build
+  # VITE_* values are baked in at build time and are browser-side URLs, so
+  # they must point at where the BROWSER reaches the API (localhost:8080
+  # when the api port is published on the host, as here).
+  customer-web:
+    build:
+      context: ./apps/customer
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
+        VITE_ADMIN_PORTAL_URL: ${VITE_ADMIN_PORTAL_URL:-http://localhost:5174}
+        VITE_EMAIL_VERIFICATION_REQUIRED: ${VITE_EMAIL_VERIFICATION_REQUIRED:-true}
+    container_name: staynest-customer
+    restart: unless-stopped
+    profiles:
+      - web
+    ports:
+      - "5173:80"
+
+  admin-web:
+    build:
+      context: ./apps/admin
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
+    container_name: staynest-admin
+    restart: unless-stopped
+    profiles:
+      - web
+    ports:
+      - "5174:80"
+
 volumes:
   postgres_data:
     driver: local

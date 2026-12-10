@@ -74,11 +74,16 @@ export function LocationPicker({
     scrollWheelZoom: 'hover',
   });
 
+  // Primitive deps: the effect only cares about the coordinates, not the
+  // identity of the `value` object the parent passes in.
+  const latitude = value?.latitude;
+  const longitude = value?.longitude;
+
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !isReady || !value) return;
+    if (!map || !isReady || latitude == null || longitude == null) return;
 
-    const marker = L.marker([value.latitude, value.longitude], {
+    const marker = L.marker([latitude, longitude], {
       draggable: true,
       icon: staynestPinIcon,
     }).addTo(map);
@@ -91,7 +96,7 @@ export function LocationPicker({
     return () => {
       marker.remove();
     };
-  }, [isReady, mapRef, value?.latitude, value?.longitude]);
+  }, [isReady, mapRef, latitude, longitude]);
 
   const lookupAddress = async () => {
     if (!hasRequiredAddress(addressLine1, city, state, country)) {

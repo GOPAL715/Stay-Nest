@@ -197,5 +197,5 @@
 - [x] T137 WebSocket/STOMP real-time notifications (WebSocketConfig + NotificationWebSocket controller/service)
 - [x] T138 GitHub Actions CI/CD pipeline (`.github/workflows/ci.yml`: backend `mvn verify` incl. coverage gate; frontend lint/test/build matrix for both apps)
 - [x] T139 `.dockerignore` created at repo root
-- [x] T140 Run `mvn test` — JaCoCo report + coverage gate in `mvn verify` (55% bundle line floor set just below the measured 59.9% baseline on 2026-12-10; raise towards the 70% target as controller-path tests are added — controllers are the main uncovered layer at ~14%)
+- [x] T140 Run `mvn test` — JaCoCo report + coverage gate in `mvn verify`. Gate raised from 55% to **70% bundle line** on 2026-12-10 after adding tests for reviews, host applications, messages, geocoding, email, rate limiting, property factory/mapper and exception handling brought the measured baseline to **77.0% line (329 tests green)**; controllers remain the thinnest layer
 - [x] T141 Run `docker-compose up --build` end-to-end verification (2026-12-10, prod profile: Postgres 18 + Redis 8 + API healthy, Liquibase applied, search result cached in Redis with TTL — this run also fixed the PG18 volume mount path and the `spring.data.redis` property prefix)

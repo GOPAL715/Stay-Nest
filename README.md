@@ -87,7 +87,13 @@ docker-compose up --build
 
 The API will be available at `http://localhost:8080`. Swagger UI is at `http://localhost:8080/api/v1/docs`.
 
-> The frontend apps are not containerised — run them separately using the manual steps below.
+> The frontends can also run containerised (nginx serving the production build) under the `web` profile:
+>
+> ```bash
+> docker-compose --profile web up -d --build
+> ```
+>
+> Customer at `http://localhost:5173`, admin at `http://localhost:5174`. The `VITE_*` build args are browser-side URLs — override `VITE_API_BASE_URL` if the API is not published on the host's port 8080. Or run the frontends with `npm run dev` as below.
 
 ---
 
@@ -369,7 +375,7 @@ cd services/api
 mvn verify   # runs the full suite, then the JaCoCo coverage gate
 ```
 
-Tests are JUnit 5 + Mockito service-layer tests plus embedded-PostgreSQL integration tests (auth cookies, payments lifecycle/concurrency, booking overlap, AI chat security). JaCoCo reports land in `target/site/jacoco`, and `mvn verify` enforces a bundle line-coverage gate (55% floor, set just below the measured 59.9% baseline — raise it as controller-path tests are added). Test classes cover: `AuthServiceImpl`, `PropertyServiceImpl`, `BookingServiceImpl`, `AdminListingServiceImpl`, `AdminUserServiceImpl`, and `NotificationServiceImpl`.
+Tests are JUnit 5 + Mockito service-layer tests plus embedded-PostgreSQL integration tests (auth cookies, payments lifecycle/concurrency, booking overlap, AI chat security). JaCoCo reports land in `target/site/jacoco`, and `mvn verify` enforces a bundle line-coverage gate of 70% (measured baseline 77% line / 329 tests after the 2026-12-10 test additions for reviews, host applications, messages, geocoding, email, rate limiting, the factory and the mapper). Test classes cover: `AuthServiceImpl`, `PropertyServiceImpl`, `BookingServiceImpl`, `AdminListingServiceImpl`, `AdminUserServiceImpl`, and `NotificationServiceImpl`.
 
 The same checks run in GitHub Actions (`.github/workflows/ci.yml`) on every push to `main` and every pull request: backend `mvn verify`, plus lint/test/build for both frontend apps.
 
@@ -467,9 +473,11 @@ Free-tier deployment targets:
 | Backend API | Render (Docker, free) | `https://<render-api-url>` |
 | Database | Supabase PostgreSQL (free) | configured via `SPRING_DATASOURCE_URL` |
 | Swagger | served by the API | `https://<render-api-url>/api/v1/docs` |
-| Redis | not required | backend uses the in-memory cache unless Redis is explicitly enabled |
+| Redis | Render Key Value (free, internal) | provisioned by `render.yaml`; the `dev` profile falls back to in-memory |
 
-Render environment variables: `PORT` (provided by Render), `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`, `FRONTEND_CUSTOMER_URL`, `FRONTEND_ADMIN_URL`, `EMAIL_VERIFICATION_REQUIRED=false` (cloud demo), `PAYMENTS_DEMO_MODE=true`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (bootstrap only).
+**Backend (one-click):** `render.yaml` at the repo root is a Render Blueprint — in the Render dashboard choose *New → Blueprint*, point it at this repo, and fill in the prompted values (Supabase datasource, frontend URLs, bootstrap admin). It creates the Docker web service (`services/api`, health check `/actuator/health`) plus an internal Redis instance, with `SPRING_PROFILES_ACTIVE=prod` so caching and rate limiting use Redis.
+
+Render environment variables: `PORT` (provided by Render), `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`, `FRONTEND_CUSTOMER_URL`, `FRONTEND_ADMIN_URL`, `EMAIL_VERIFICATION_REQUIRED=false` (cloud demo), `PAYMENTS_DEMO_MODE=true`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (bootstrap only), `REDIS_HOST`/`REDIS_PORT` (wired from the Key Value service by the Blueprint).
 
 Vercel customer: `VITE_API_BASE_URL`, `VITE_EMAIL_VERIFICATION_REQUIRED=false`, `VITE_ADMIN_PORTAL_URL`. Vercel admin: `VITE_API_BASE_URL`.
 
