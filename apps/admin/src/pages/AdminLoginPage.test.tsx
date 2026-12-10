@@ -42,7 +42,7 @@ describe('AdminLoginPage', () => {
     await user.type(screen.getByLabelText('Password'), 'short');
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(await screen.findByText('String must contain at least 8 character(s)')).toBeInTheDocument();
+    expect(await screen.findByText('Password must be at least 8 characters')).toBeInTheDocument();
     expect(login).not.toHaveBeenCalled();
   });
 
