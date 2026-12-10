@@ -261,6 +261,23 @@ returns `429`.
 
 ---
 
+## AI Concierge
+
+The customer app ships a floating **AI Assistant** chat widget (every authenticated page). It posts the conversation to `POST /api/v1/ai/chat`, which:
+
+- extracts city / guests / budget / property type from the latest message and runs the **same property search** as the search page — suggestions are always real, bookable listings, rendered by the widget as cards;
+- answers common questions (payments, refunds, cancellation, hosting) from built-in templates;
+- is authenticated and rate-limited per user (20/min by default, Redis-backed like the auth limits).
+
+Two providers, selected by `AI_PROVIDER` (mirroring the payments demo/live split):
+
+| Provider | Behaviour |
+|---|---|
+| `demo` (default) | Deterministic template answers. **No API key, no cost, works offline** — including the free-tier deployment. |
+| `openai-compatible` | A real LLM (OpenAI, Groq, OpenRouter, local Ollama, …) via `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL`. The model writes the prose; the structured suggestions still come from search. Any remote failure falls back to demo answers instead of erroring. |
+
+---
+
 ## Environment Variables
 
 Copy `.env.example` to `.env` in the project root and fill in every value. The `.env` file is gitignored — never commit it.
@@ -284,6 +301,8 @@ Copy `.env.example` to `.env` in the project root and fill in every value. The `
 | `RAZORPAY_KEY_ID` | Razorpay test key ID (bonus feature) |
 | `RAZORPAY_KEY_SECRET` | Razorpay test key secret (bonus feature) |
 | `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook signing secret — **separate from the key secret**. Razorpay signs server-to-server webhook deliveries with this value, so verifying a webhook with `RAZORPAY_KEY_SECRET` never matches. Webhooks are rejected when this is unset. |
+| `AI_PROVIDER` | Concierge provider: `demo` (default, no key) or `openai-compatible` |
+| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | LLM endpoint, key and model — only used when `AI_PROVIDER=openai-compatible` |
 
 ### Payment lifecycle
 

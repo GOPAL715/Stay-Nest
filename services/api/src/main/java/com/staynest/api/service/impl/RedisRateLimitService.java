@@ -80,4 +80,5 @@ public class RedisRateLimitService implements RateLimitService {
     @Override public String verifyOtpKey(String id)      { return "rl:verify-otp:" + id; }
     @Override public String resendOtpKey(String id)      { return "rl:resend-otp:" + id; }
     @Override public String refreshKey(String id)         { return "rl:refresh:" + id; }
+    @Override public String chatKey(String id)            { return "rl:ai-chat:" + id; }
 }

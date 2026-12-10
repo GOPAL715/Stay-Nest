@@ -27,6 +27,28 @@ export interface PageResult<T> {
   size: number;
 }
 
+export interface AiChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface AiPropertySuggestion {
+  id: string;
+  title: string;
+  city: string;
+  propertyType: string | null;
+  basePricePerNight: number;
+  maxGuests: number;
+  coverPhotoUrl: string | null;
+}
+
+export interface AiChatResponse {
+  reply: string;
+  suggestions: AiPropertySuggestion[];
+  demoMode: boolean;
+  provider: string;
+}
+
 export interface UserProfile {
   id: string;
   email: string;

@@ -43,4 +43,6 @@ public interface RateLimitService {
     String resendOtpKey(String identifier);
 
     String refreshKey(String identifier);
+
+    String chatKey(String identifier);
 }

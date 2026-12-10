@@ -27,6 +27,7 @@ import { CalendarPage } from './pages/CalendarPage';
 import { TripDetailPage } from './pages/TripDetailPage';
 import { StaffPortalPage } from './pages/StaffPortalPage';
 import { NavLink } from './components/NavLink';
+import { AiChatWidget } from './components/AiChatWidget';
 import { RoleBadge } from './components/RoleBadge';
 import { isStaffRole } from './utils/roles';
 
@@ -142,6 +143,7 @@ function AppShell() {
         <footer className="border-t border-gray-200 bg-gray-50 py-6 text-center text-sm text-gray-500">
           © {new Date().getFullYear()} StayNest. All rights reserved.
         </footer>
+        <AiChatWidget />
       </div>
     </RequireAuth>
   );
