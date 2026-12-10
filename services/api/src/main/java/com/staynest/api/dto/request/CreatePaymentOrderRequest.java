@@ -10,8 +10,8 @@ import java.util.UUID;
 
 @Getter
 @Builder
-@NoArgsConstructor
 @AllArgsConstructor
+@NoArgsConstructor
 public class CreatePaymentOrderRequest {
     @NotNull(message = "Booking ID is required")
     private UUID bookingId;

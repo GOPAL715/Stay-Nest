@@ -6,15 +6,15 @@ import type { ApiEnvelope } from '../types/api';
 
 export function VerifyEmailPage() {
   const { token } = useSearch({ from: '/verify-email' });
-  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
-  const [message, setMessage] = useState('');
+  // Missing token is known during render, so it is the initial state —
+  // not something the effect has to discover and setState about.
+  const [status, setStatus] = useState<'loading' | 'success' | 'error'>(() =>
+    token ? 'loading' : 'error',
+  );
+  const [message, setMessage] = useState(() => (token ? '' : 'Missing verification token.'));
 
   useEffect(() => {
-    if (!token) {
-      setStatus('error');
-      setMessage('Missing verification token.');
-      return;
-    }
+    if (!token) return;
 
     void (async () => {
       try {

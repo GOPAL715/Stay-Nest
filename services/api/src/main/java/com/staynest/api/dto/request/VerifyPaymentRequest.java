@@ -8,8 +8,8 @@ import lombok.NoArgsConstructor;
 
 @Getter
 @Builder
-@NoArgsConstructor
 @AllArgsConstructor
+@NoArgsConstructor
 public class VerifyPaymentRequest {
     @NotBlank(message = "Razorpay order ID is required")
     private String razorpayOrderId;

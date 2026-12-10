@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DemoPaymentModal } from './DemoPaymentModal';
 import type { Booking, Payment } from '../types/api';
 import { formatDate, formatPaise } from '../utils/format';
-import { completeDemoPayment, createPaymentOrder, fetchPaymentForBooking } from '../services/paymentService';
+import {
+  completeDemoPayment,
+  createIdempotencyKey,
+  createPaymentOrder,
+  fetchPaymentForBooking,
+} from '../services/paymentService';
 
 interface TripBookingCardProps {
   booking: Booking;
@@ -29,6 +34,13 @@ export function TripBookingCard({ booking, detail = false }: TripBookingCardProp
   const [payError, setPayError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [demoOrder, setDemoOrder] = useState<Payment | null>(null);
+  // One key per logical payment attempt. A retry reuses it so the server
+  // returns the ORIGINAL order rather than creating a second one; a new
+  // attempt after a completed payment gets a fresh key.
+  const [orderKey, setOrderKey] = useState<string | null>(null);
+  // Guards against a second click landing between the click and the re-render
+  // that disables the button. `paying` alone has that window.
+  const payInFlight = useRef(false);
 
   const { data: payment, isLoading: paymentLoading } = useQuery({
     queryKey: ['payment', booking.id],
@@ -52,31 +64,48 @@ export function TripBookingCard({ booking, detail = false }: TripBookingCardProp
 
   const handlePay = async () => {
     if (!booking.priceBreakdown) return;
+    // Synchronous guard: `paying` only disables the button on the next
+    // render, leaving a window in which a second click fires a second order.
+    if (payInFlight.current) return;
+    payInFlight.current = true;
     setPaying(true);
     setPayError(null);
     try {
-      const order = await createPaymentOrder(booking.id);
+      // Reuse the key for this attempt so a retry is deduplicated server-side.
+      const key = orderKey ?? createIdempotencyKey('order');
+      setOrderKey(key);
+      const order = await createPaymentOrder(booking.id, key);
       setDemoOrder(order);
     } catch (err) {
       setPayError(err instanceof Error ? err.message : 'Could not start payment');
+      // A fresh attempt gets a fresh key: the failed one is spent.
+      setOrderKey(null);
     } finally {
+      payInFlight.current = false;
       setPaying(false);
     }
   };
 
   const handleConfirmDemoPayment = async () => {
     if (!demoOrder) return;
+    if (payInFlight.current) return;
+    payInFlight.current = true;
     setPaying(true);
     setPayError(null);
     try {
-      await completeDemoPayment(demoOrder);
+      // Same key on a retry of the SAME checkout, so a double-click or a
+      // dropped response cannot record the payment twice.
+      await completeDemoPayment(demoOrder, orderKey ?? undefined);
       setDemoOrder(null);
+      setOrderKey(null);
+      // Re-read server state rather than trusting the local result.
       void queryClient.invalidateQueries({ queryKey: ['payment', booking.id] });
       void queryClient.invalidateQueries({ queryKey: ['my-trips'] });
       void queryClient.invalidateQueries({ queryKey: ['booking', booking.id] });
     } catch (err) {
       setPayError(err instanceof Error ? err.message : 'Payment failed');
     } finally {
+      payInFlight.current = false;
       setPaying(false);
     }
   };

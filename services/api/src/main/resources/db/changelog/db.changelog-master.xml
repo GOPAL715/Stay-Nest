@@ -18,5 +18,8 @@
     <include file="migrations/V011__create_audit_logs.sql"         relativeToChangelogFile="true"/>
     <include file="migrations/V012__seed_data.sql"                 relativeToChangelogFile="true"/>
     <include file="migrations/V013__remove_default_admin.sql"       relativeToChangelogFile="true"/>
+    <include file="migrations/V014__booking_overlap_exclusion.sql" relativeToChangelogFile="true"/>
+    <include file="migrations/V015__refresh_token_hardening.sql" relativeToChangelogFile="true"/>
+    <include file="migrations/V016__payment_lifecycle_hardening.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

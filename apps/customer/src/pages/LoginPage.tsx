@@ -8,7 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import { isStaffRole } from '../utils/roles';
 
 const loginSchema = z.object({
-  email: z.string().email('Enter a valid email'),
+  email: z.email('Enter a valid email'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
 });
 

@@ -2,9 +2,9 @@ package com.staynest.api.config;
 
 import com.staynest.api.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -12,24 +12,58 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.cors.CorsConfigurationSource;
+
+import static org.springframework.security.config.Customizer.withDefaults;
 
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@RequiredArgsConstructor
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final UserDetailsService userDetailsService;
     private final CorsConfigurationSource corsConfigurationSource;
+
+    /**
+     * CSRF cookie name. Must stay in sync with the frontends' CSRF reader.
+     * Deliberately different from the refresh cookie: they are unrelated
+     * values with different exposure, and conflating them would either expose
+     * the refresh token to JavaScript or break the double-submit check.
+     */
+    public static final String CSRF_COOKIE_NAME = "XSRF-TOKEN";
+
+    /** Header the SPA echoes the {@link #CSRF_COOKIE_NAME} value in. */
+    public static final String CSRF_HEADER_NAME = "X-XSRF-TOKEN";
+
+    private static final String CSRF_COOKIE_PATH = "/api/v1/auth";
+
+    private final String csrfCookieSameSite;
+    private final boolean csrfCookieSecure;
+
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            UserDetailsService userDetailsService,
+            CorsConfigurationSource corsConfigurationSource,
+            @Value("${app.auth.csrf-cookie.same-site:None}") String csrfCookieSameSite,
+            @Value("${app.auth.csrf-cookie.secure:true}") boolean csrfCookieSecure) {
+        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.userDetailsService = userDetailsService;
+        this.corsConfigurationSource = corsConfigurationSource;
+        this.csrfCookieSameSite = csrfCookieSameSite;
+        this.csrfCookieSecure = csrfCookieSecure;
+    }
 
     private static final String[] PUBLIC_GET_PATTERNS = {
             "/api/v1/properties",
@@ -39,7 +73,16 @@ public class SecurityConfig {
     };
 
     private static final String[] PUBLIC_PATTERNS = {
-            "/api/v1/auth/**",
+            "/api/v1/auth/login",
+            "/api/v1/auth/register",
+            "/api/v1/auth/verify-otp",
+            "/api/v1/auth/verify-email",
+            "/api/v1/auth/resend-otp",
+            "/api/v1/auth/forgot-password",
+            "/api/v1/auth/reset-password",
+            "/api/v1/auth/refresh",
+            "/api/v1/auth/logout",
+            "/api/v1/auth/csrf",
             "/api/v1/payments/webhook",
             "/v3/api-docs/**",
             "/swagger-ui/**",
@@ -54,25 +97,114 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                // CSRF is applied ONLY to the cookie-driven auth endpoints
+                // (refresh / logout). HttpOnly does NOT prevent CSRF, and those
+                // two endpoints authenticate purely via an ambient cookie, so
+                // they need a token. Every other endpoint is authenticated with
+                // a bearer JWT, which a browser cannot attach automatically, so
+                // CSRF protection there would add a header requirement across
+                // the whole API for no security benefit.
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository())
+                        // Spring Security 6 defaults to XorCsrfTokenRequestAttributeHandler,
+                        // which BREACH-masks the token as a request ATTRIBUTE for
+                        // server-rendered HTML. The SPA never reads that attribute — it
+                        // copies the raw XSRF-TOKEN cookie into the X-XSRF-TOKEN header.
+                        // The XOR handler would then XOR-decode the header value and fail
+                        // to match, so the plain handler is required for a cookie/header
+                        // double-submit client. This is the documented Spring Security
+                        // configuration for SPAs; it removes no protection, it only
+                        // stops masking a value that is deliberately public in a cookie.
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        // Body-credential endpoints have no ambient cookie to
+                        // abuse, so they are explicitly out of scope.
+                        .ignoringRequestMatchers(
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/register",
+                                "/api/v1/auth/verify-otp",
+                                "/api/v1/auth/verify-email",
+                                "/api/v1/auth/resend-otp",
+                                "/api/v1/auth/forgot-password",
+                                "/api/v1/auth/reset-password")
+                        .requireCsrfProtectionMatcher(
+                                new OrRequestMatcher(
+                                        PathPatternRequestMatcher.pathPattern("/api/v1/auth/refresh"),
+                                        PathPatternRequestMatcher.pathPattern("/api/v1/auth/logout"))))
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_PATTERNS).permitAll()
-                        .requestMatchers(HttpMethod.GET, PUBLIC_GET_PATTERNS).permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                PUBLIC_GET_PATTERNS).permitAll()
                         .anyRequest().authenticated()
                 )
                 .authenticationProvider(authenticationProvider())
+                .headers(headers -> headers
+                        // Defensive defaults that cannot break the SPA: the API
+                        // serves JSON only, so frame/referrer/sniffing hardening
+                        // is free. No CSP is set here because the frontends load
+                        // Leaflet tiles and Razorpay from external origins and a
+                        // guessed policy would break them; CSP is left to the
+                        // hosting layer where the real origins are known.
+                        .contentTypeOptions(withDefaults())
+                        .frameOptions(frame -> frame.deny())
+                        .referrerPolicy(referrer -> referrer.policy(
+                                ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(31536000)))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
 
+    /**
+     * Double-submit CSRF cookie repository.
+     *
+     * <h2>How the token flows</h2>
+     * The server writes a random token to a <b>non-HttpOnly</b> {@code XSRF-TOKEN}
+     * cookie. The SPA reads that cookie and echoes the value in the
+     * {@code X-XSRF-TOKEN} header. Spring then requires header == cookie.
+     *
+     * <h2>Why this cookie is deliberately NOT HttpOnly</h2>
+     * The double-submit pattern is only meaningful if the attacker cannot also
+     * read the cookie. A cross-site attacker can cause the browser to SEND the
+     * cookie, but (same-origin policy) cannot READ it — so it cannot set a
+     * matching header. Marking the cookie HttpOnly would break that asymmetry:
+     * the client could not read the token to echo it, and the endpoint would
+     * become unusable. The CSRF token is not a credential — it authorises
+     * nothing on its own; the HttpOnly refresh cookie remains the secret.
+     *
+     * <h2>Cookie attributes</h2>
+     * {@code SameSite=None} is required for the same cross-site reason as the
+     * refresh cookie (Vercel → Render), and browsers only accept {@code None}
+     * together with {@code Secure}, so {@code Secure} is forced on in that case.
+     * The cookie is scoped to {@code /api/v1/auth} — the only place it is used.
+     */
+    private CookieCsrfTokenRepository csrfTokenRepository() {
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repository.setCookieName(CSRF_COOKIE_NAME);
+        repository.setHeaderName(CSRF_HEADER_NAME);
+        repository.setCookiePath(CSRF_COOKIE_PATH);
+        // Same rule as the refresh cookie: SameSite=None is only honoured by
+        // browsers alongside Secure, so the two are kept consistent rather than
+        // trusting configuration that could produce a rejected cookie.
+        boolean forceSecure = csrfCookieSecure || "None".equalsIgnoreCase(csrfCookieSameSite);
+        // Spring Security 7 removed setSecure/setCookieMaxAge: cookie
+        // attributes now go through the ResponseCookie customizer. maxAge -1
+        // keeps the cookie session-scoped, as before.
+        repository.setCookieCustomizer(cookie -> cookie
+                .sameSite(csrfCookieSameSite)
+                .secure(forceSecure)
+                .maxAge(-1));
+        return repository;
+    }
+
     @Bean
     public AuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(userDetailsService);
+        // Spring Security 7: user details service is a constructor argument.
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder());
         return provider;
     }

@@ -17,10 +17,11 @@ const schema = z
   .object({
     firstName: z.string().min(1, 'First name is required').max(100),
     lastName: z.string().min(1, 'Last name is required').max(100),
-    email: z.string().email('Must be a valid email address'),
+    email: z.email('Must be a valid email address'),
     phone: z.string().max(20).optional().or(z.literal('')),
+    // Zod 4: required_error was removed; `message` covers all enum errors.
     role: z.enum(['SUPER_ADMIN', 'PROPERTY_MANAGER', 'SUPPORT_AGENT'], {
-      required_error: 'Role is required',
+      message: 'Role is required',
     }),
     password: z.string().min(8, 'Password must be at least 8 characters'),
     confirmPassword: z.string().min(1, 'Please confirm the password'),

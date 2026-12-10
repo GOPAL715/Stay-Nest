@@ -41,8 +41,15 @@ export interface UserProfile {
 }
 
 export interface AuthData {
+  /**
+   * Short-lived JWT held in memory only. Never written to localStorage.
+   */
   accessToken: string;
-  refreshToken: string;
+  /**
+   * There is deliberately no `refreshToken` here. The server delivers the
+   * refresh token ONLY as an HttpOnly cookie, so it never appears in a JSON
+   * body and can never be read or persisted by JavaScript.
+   */
   tokenType: string;
   expiresIn: number;
   user: UserProfile;
@@ -121,12 +128,21 @@ export interface PriceBreakdown {
 export interface Payment {
   id: string;
   bookingId: string;
-  razorpayOrderId: string;
-  razorpayPaymentId?: string;
+  razorpayOrderId: string | null;
+  razorpayPaymentId?: string | null;
+  /** Server-calculated, in paise. Never sent by the client. */
   amount: number;
   currency: string;
   status: 'CREATED' | 'PAID' | 'FAILED' | 'REFUNDED';
   createdAt: string;
+  /**
+   * Present only in demo mode: the identifiers the browser must echo back to
+   * /verify in place of a real Razorpay checkout. Never contains a secret.
+   */
+  demoCheckout?: {
+    paymentId: string;
+    signature: string;
+  } | null;
 }
 
 export interface Booking {

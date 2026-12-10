@@ -5,7 +5,7 @@ import com.staynest.api.dto.response.BookingResponse;
 import com.staynest.api.entity.*;
 import com.staynest.api.enums.*;
 import com.staynest.api.exception.BusinessRuleException;
-import com.staynest.api.exception.ConflictException;
+import com.staynest.api.exception.BookingDateConflictException;
 import com.staynest.api.exception.ResourceNotFoundException;
 import com.staynest.api.factory.BookingFactory;
 import com.staynest.api.mapper.BookingMapper;
@@ -14,12 +14,14 @@ import com.staynest.api.service.BookingService;
 import com.staynest.api.service.PriceCalculationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -68,6 +70,9 @@ public class BookingServiceImpl implements BookingService {
         }
 
         // 6. Check for date conflicts (bookings)
+        //    Application-level pre-check. Gives a fast, friendly rejection for
+        //    ordinary requests. It is NOT the concurrency guarantee — a racing
+        //    request can pass this too. PostgreSQL (see V014) is authoritative.
         boolean hasConflict = bookingRepository.existsConflictingBooking(
                 property.getId(),
                 List.of(BookingStatus.PENDING, BookingStatus.CONFIRMED),
@@ -75,14 +80,14 @@ public class BookingServiceImpl implements BookingService {
                 request.getCheckOutDate()
         );
         if (hasConflict) {
-            throw new ConflictException("These dates are not available for this property");
+            throw new BookingDateConflictException();
         }
 
         // 7. Check availability blocks
         List<PropertyAvailability> blocks = availabilityRepository.findOverlapping(
                 property.getId(), request.getCheckInDate(), request.getCheckOutDate());
         if (!blocks.isEmpty()) {
-            throw new ConflictException("These dates are blocked by the host");
+            throw new BookingDateConflictException("The property is no longer available for the selected dates.");
         }
 
         // 8. Create booking via factory
@@ -103,11 +108,55 @@ public class BookingServiceImpl implements BookingService {
             availabilityRepository.save(block);
         }
 
-        bookingRepository.save(booking);
+        // The INSERTs above are what actually reserve inventory. If a concurrent
+        // transaction inserted an overlapping row between our pre-checks and
+        // here, PostgreSQL raises SQLSTATE 23P01 (exclusion_violation) and this
+        // is translated into the domain conflict. Only 23P01 is translated —
+        // every other integrity error keeps its own meaning.
+        try {
+            bookingRepository.saveAndFlush(booking);
+        } catch (DataIntegrityViolationException ex) {
+            throw translateDateConflict(ex);
+        }
         log.info("Booking created [{}] for property [{}] by guest [{}], status={}",
                 booking.getId(), property.getId(), guestId, booking.getStatus());
 
         return bookingMapper.toBookingResponse(booking);
+    }
+
+    /**
+     * Translates a PostgreSQL exclusion-constraint violation (SQLSTATE 23P01)
+     * into a {@link BookingDateConflictException}.
+     *
+     * <p>Only 23P01 is converted. Unique, NOT NULL, foreign-key and check
+     * violations are rethrown unchanged so genuine data problems are never
+     * disguised as a booking conflict, and so no SQL detail is leaked.
+     */
+    private static RuntimeException translateDateConflict(DataIntegrityViolationException ex) {
+        if (isExclusionViolation(ex)) {
+            log.warn("Booking rejected by booking_overlap exclusion constraint (SQLSTATE 23P01)");
+            return new BookingDateConflictException();
+        }
+        // Not an overlap — preserve the original failure and its meaning.
+        throw ex;
+    }
+
+    /**
+     * Walks the cause chain looking specifically for a PostgreSQL
+     * {@code exclusion_violation}. Avoids relying on the driver-specific
+     * {@code PSQLException} class so the check stays precise.
+     */
+    private static boolean isExclusionViolation(Throwable throwable) {
+        for (Throwable t = throwable; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sqlException
+                    && "23P01".equals(sqlException.getSQLState())) {
+                return true;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -131,8 +180,15 @@ public class BookingServiceImpl implements BookingService {
                 .endDate(booking.getCheckOutDate())
                 .reason(AvailabilityBlockReason.BOOKED)
                 .build();
-        availabilityRepository.save(block);
-        bookingRepository.save(booking);
+        try {
+            // The availability block is also protected by the V014 exclusion
+            // constraint, so a host block created after this booking was placed
+            // surfaces here as a conflict rather than an integrity error.
+            availabilityRepository.saveAndFlush(block);
+            bookingRepository.save(booking);
+        } catch (DataIntegrityViolationException ex) {
+            throw translateDateConflict(ex);
+        }
 
         log.info("Booking [{}] confirmed by host [{}]", bookingId, hostId);
         return bookingMapper.toBookingResponse(booking);

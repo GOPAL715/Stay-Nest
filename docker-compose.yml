@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: staynest-postgres
     restart: unless-stopped
     environment:
@@ -55,6 +55,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      # Separate from the API key secret: Razorpay signs webhooks with it.
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       REDIS_HOST: ${REDIS_HOST:-localhost}
       REDIS_PORT: ${REDIS_PORT:-6379}
     healthcheck:
@@ -75,7 +77,7 @@ services:
       - mail
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: staynest-redis
     restart: unless-stopped
     ports:

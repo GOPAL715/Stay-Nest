@@ -3,7 +3,6 @@ import { apiFetch } from '../services/apiFetch';
 import type { ApiEnvelope, AuthData, UserProfile } from '../types/api';
 import {
   clearTokens,
-  getRefreshToken,
   setTokens,
 } from '../utils/tokenStorage';
 
@@ -34,16 +33,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isRestoring, setIsRestoring] = useState(true);
 
   useEffect(() => {
-    const refreshToken = getRefreshToken();
-    if (!refreshToken) {
-      setIsRestoring(false);
-      return;
-    }
-
-    apiFetch('/api/v1/auth/refresh', {
-      method: 'POST',
-      body: JSON.stringify({ refreshToken }),
-    })
+    // The access token is memory-only, so a page reload always starts here
+    // unauthenticated. We ask the server to mint a new one using the HttpOnly
+    // refresh cookie; the browser attaches it automatically. apiFetch adds the
+    // CSRF header this endpoint requires and bootstraps the token if needed.
+    //
+    // A 401/403 here simply means "no active session" — the user is shown the
+    // login page. That is the normal cold-start path, not an error state.
+    apiFetch('/api/v1/auth/refresh', { method: 'POST' })
       .then(async (res) => {
         if (!res.ok) {
           clearTokens();
@@ -54,7 +51,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           clearTokens();
           return;
         }
-        setTokens(json.data.accessToken, json.data.refreshToken);
+        // Only the access token is kept. The refresh token was set as an
+        // HttpOnly cookie by the response and is invisible to JavaScript.
+        setTokens(json.data.accessToken);
         setUser(json.data.user);
       })
       .catch(() => clearTokens())
@@ -70,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!res.ok || !json.success) {
       throw new Error(json.message || 'Login failed');
     }
-    setTokens(json.data.accessToken, json.data.refreshToken);
+    setTokens(json.data.accessToken);
     setUser(json.data.user);
     return json.data.user;
   }, []);
@@ -99,16 +98,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    const refreshToken = getRefreshToken();
-    if (refreshToken) {
-      try {
-        await apiFetch('/api/v1/auth/logout', {
-          method: 'POST',
-          body: JSON.stringify({ refreshToken }),
-        });
-      } catch {
-        // ignore network errors on logout
-      }
+    // Ask the server to revoke the session and expire the cookie. apiFetch
+    // attaches the CSRF header this endpoint requires and includes credentials
+    // so the refresh cookie rides along. Failures are ignored: the local token
+    // is cleared either way, so the user is logged out on this device even if
+    // the network call does not land.
+    try {
+      await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore network errors on logout
     }
     clearTokens();
     setUser(null);

@@ -7,8 +7,8 @@ import { PageLoader } from '../components/PageLoader';
 import { useAuth } from '../hooks/useAuth';
 
 const schema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8),
+  email: z.email(),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -47,13 +47,13 @@ export function AdminLoginPage() {
         <p className="mt-1 text-sm text-gray-500">Sign in to the StayNest Admin Portal.</p>
         <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
           <div>
-            <label className="label">Email</label>
-            <input className="input" type="email" {...register('email')} />
+            <label className="label" htmlFor="email">Email</label>
+            <input id="email" className="input" type="email" {...register('email')} />
             {errors.email && <p className="mt-1 text-sm text-red-600">{errors.email.message}</p>}
           </div>
           <div>
-            <label className="label">Password</label>
-            <input className="input" type="password" {...register('password')} />
+            <label className="label" htmlFor="password">Password</label>
+            <input id="password" className="input" type="password" {...register('password')} />
             {errors.password && <p className="mt-1 text-sm text-red-600">{errors.password.message}</p>}
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}

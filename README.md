@@ -1,6 +1,6 @@
 # StayNest
 
-An Airbnb-style property rental platform built as a full-stack monorepo. StayNest ships two React 19 frontends — a customer-facing web app and an admin/host portal — powered by a single Spring Boot 3.4.1 REST API backed by PostgreSQL.
+An Airbnb-style property rental platform built as a full-stack monorepo. StayNest ships two React 19 frontends — a customer-facing web app and an admin/host portal — powered by a single Spring Boot 4.2 REST API backed by PostgreSQL.
 
 ---
 
@@ -8,22 +8,22 @@ An Airbnb-style property rental platform built as a full-stack monorepo. StayNes
 
 | Layer | Technology |
 |---|---|
-| **Backend Language** | Java 21 |
-| **Backend Framework** | Spring Boot 3.4.1 |
+| **Backend Language** | Java 25 |
+| **Backend Framework** | Spring Boot 4.2 (Spring Framework 7, Jackson 3) |
 | **ORM** | Spring Data JPA / Hibernate |
-| **Database** | PostgreSQL 16 |
+| **Database** | PostgreSQL 18 (Docker) |
 | **Schema Migrations** | Liquibase (`.sql` changelogs) |
 | **Object Mapping** | MapStruct 1.6+ |
-| **Security** | Spring Security 6 + JJWT (JWT + Refresh Tokens) |
-| **API Documentation** | SpringDoc OpenAPI 3 (Swagger UI) |
-| **Testing** | JUnit 5 + Mockito |
+| **Security** | Spring Security 7 + JJWT (JWT + Refresh Tokens) |
+| **API Documentation** | SpringDoc OpenAPI 3.2 (Swagger UI) |
+| **Testing** | JUnit 5 + Mockito (backend), Vitest (frontends) |
 | **Build Tool** | Maven |
 | **Containerisation** | Docker + Docker Compose |
-| **Frontend Framework** | React 19 |
+| **Frontend Framework** | React 19.3 |
 | **Routing** | TanStack Router |
 | **Server State** | TanStack Query |
-| **Forms** | React Hook Form + Zod |
-| **Styling** | Tailwind CSS |
+| **Forms** | React Hook Form + Zod 4 |
+| **Styling** | Tailwind CSS 4 (CSS-first `@theme` config) |
 | **HTTP Client** | Native Fetch API with JWT interceptor |
 | **Map** | Leaflet + React-Leaflet (customer app) |
 | **Payments (bonus)** | Razorpay (test mode) |
@@ -44,7 +44,7 @@ staynest/
 │       ├── package.json
 │       └── vite.config.ts
 ├── services/
-│   └── api/               # Spring Boot 3.4.1 REST API
+│   └── api/               # Spring Boot 4.2 REST API
 │       ├── src/
 │       ├── pom.xml
 │       └── Dockerfile
@@ -60,9 +60,9 @@ staynest/
 
 | Tool | Version |
 |---|---|
-| Java | 21 |
+| Java | 25 |
 | Maven | 3.9+ |
-| Node.js | 20+ |
+| Node.js | 24 LTS (22.12+ also satisfies Vite 8 / Vitest 5 engines) |
 | Docker | latest |
 | Docker Compose | v2+ |
 
@@ -123,6 +123,144 @@ Runs at `http://localhost:5174`.
 
 ---
 
+## Frontend Quality Commands
+
+Both frontends are standalone npm apps — run these from the app directory.
+
+| Command | Purpose |
+|---|---|
+| `npm run lint` | ESLint (flat config) over all TS/TSX sources |
+| `npm test` | Vitest in **watch** mode for local development |
+| `npm run test:run` | Vitest single run — use in CI |
+| `npm run test:coverage` | Single run with a V8 coverage report (`coverage/`) |
+| `npm run build` | `tsc -b` type-check, then production bundle |
+
+```bash
+# Customer — apps/customer
+cd apps/customer
+npm run lint
+npm run test:run
+npm run build
+
+# Admin — apps/admin
+cd apps/admin
+npm run lint
+npm run test:run
+npm run build
+```
+
+### Tests
+
+- Test files are **co-located with the source** they cover, named `*.test.ts` / `*.test.tsx`
+  (e.g. `src/utils/format.ts` → `src/utils/format.test.ts`).
+- Because they live under `src`, `npm run build` type-checks them via `tsc -b`. A test with a
+  type error therefore fails the build. They are not bundled — nothing imports them.
+- Shared setup lives in `src/test/setup.ts` (jest-dom matchers + `cleanup` after each test).
+- **No backend is required.** API calls are stubbed at the module boundary with `vi.mock`, and
+  `fetch` is stubbed per-test with `vi.stubGlobal`. There is no global app-level mocking.
+- Leaflet is never loaded in tests: components that use it are stubbed at the component boundary.
+- Coverage is a **baseline report, not a gate** — no thresholds are enforced, so the build
+  cannot fail because of a percentage.
+
+### Lint
+
+- Configured via `eslint.config.js` (flat config) in each app.
+- `typescript-eslint` **recommended** preset, deliberately *not* type-aware — type checking is
+  already done by `tsc -b` during the build.
+- React Hooks rules are enabled in classic mode; the React-Compiler preset is intentionally off
+  (the project does not use React Compiler).
+- `react-refresh/only-export-components` applies to `src/components/**` only.
+- `reportUnusedDisableDirectives` is `error`, so a stale `eslint-disable` comment fails the lint.
+- Underscore-prefixed unused bindings are allowed (`^_`), matching the rest-destructuring style
+  already used in the source.
+
+---
+
+## Session Security
+
+Access and refresh tokens are handled differently on purpose:
+
+| Credential | Storage | Lifetime |
+|---|---|---|
+| Access token (JWT) | JavaScript **memory only** — never `localStorage` | 15 min |
+| Refresh token | **HttpOnly cookie** — never readable by JavaScript | 7 days |
+
+```
+login
+  └─ POST /api/v1/auth/login
+       └─ Set-Cookie: staynest_refresh=…; HttpOnly; Secure; SameSite=None; Path=/api/v1/auth
+       └─ body: { accessToken, user }        ← NO refreshToken field exists
+
+page load / 401
+  └─ GET  /api/v1/auth/csrf                 (issues the XSRF-TOKEN cookie)
+  └─ POST /api/v1/auth/refresh  (cookies attached automatically)
+       └─ rotates: old token revoked, new token issued, cookie replaced
+       └─ if an already-rotated token is replayed → REUSE DETECTED
+            → the whole rotation family is revoked, user must sign in again
+
+logout
+  └─ POST /api/v1/auth/logout  → session revoked + cookie expired
+```
+
+The refresh token appears in **no** JSON body — login, refresh, register, logout
+or error responses. `AuthResponse` has no refresh-token field at all; the raw
+value is carried in a separate `AuthSession` holder that is never serialized, so
+the leak is structurally impossible rather than merely absent today.
+
+Refresh tokens are stored server-side as a **keyed HMAC-SHA-256 hash** only
+(`refresh_tokens.token_hash`); the raw value is never written to the database
+or logged. A stolen database cannot be used to recover a usable token.
+
+`SameSite=None` is required because the frontends are served from a different
+origin to the API. Browsers only accept `SameSite=None` together with
+`Secure`, so `Secure` is forced on whenever `None` is used. For a single-host
+deployment set `REFRESH_COOKIE_SAME_SITE=Lax` for a tighter posture.
+
+### CSRF
+
+`HttpOnly` does **not** prevent CSRF — the browser still attaches the refresh
+cookie to a cross-site request — so `/auth/refresh` and `/auth/logout` use the
+**double-submit** pattern:
+
+| Piece | Value |
+|---|---|
+| Cookie | `XSRF-TOKEN` (deliberately **not** HttpOnly) |
+| Header | `X-XSRF-TOKEN` |
+| Protected | `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` |
+
+A cross-site attacker can make the browser **send** cookies, but the
+same-origin policy stops it **reading** them, so it cannot set a matching
+header. That asymmetry is the entire protection, and it is why the CSRF cookie
+is readable by JavaScript while the refresh cookie is not. The CSRF token
+authorises nothing on its own.
+
+The two cookies are unrelated values. Conflating them would either expose the
+refresh token to JavaScript or break the comparison.
+
+`GET /api/v1/auth/csrf` exists because Spring Security 6 materialises the CSRF
+cookie lazily, and with protection scoped to refresh/logout no other request
+resolves it — a cold page load would otherwise reach `/auth/refresh` with no
+token. The SPA calls it once at startup.
+
+All other endpoints are authenticated with a bearer JWT, which a browser cannot
+attach automatically, so CSRF protection there would add a header requirement
+across the whole API for no benefit. `X-XSRF-TOKEN` is allow-listed in CORS so
+the preflight succeeds cross-origin.
+
+> **Known limitation (double-submit):** this pattern defends against a
+> cross-site page, not against an attacker who can plant a cookie on the API
+> origin (cookie-tossing from a sibling subdomain). Closing that would need
+> `__Host-` cookie prefixing, which requires same-site deployment, or a signed
+> token bound to the session.
+
+**Rate limiting** covers login, register, forgot/reset password, verify-OTP,
+resend-OTP and refresh. Counters are Redis-backed so limits hold across every
+instance; the `dev` profile falls back to an in-memory counter. Limits are
+bounded windows, so a user is never permanently locked out. Exceeding one
+returns `429`.
+
+---
+
 ## Environment Variables
 
 Copy `.env.example` to `.env` in the project root and fill in every value. The `.env` file is gitignored — never commit it.
@@ -145,6 +283,45 @@ Copy `.env.example` to `.env` in the project root and fill in every value. The `
 | `FRONTEND_ADMIN_URL` | Admin app origin (used for CORS) |
 | `RAZORPAY_KEY_ID` | Razorpay test key ID (bonus feature) |
 | `RAZORPAY_KEY_SECRET` | Razorpay test key secret (bonus feature) |
+| `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook signing secret — **separate from the key secret**. Razorpay signs server-to-server webhook deliveries with this value, so verifying a webhook with `RAZORPAY_KEY_SECRET` never matches. Webhooks are rejected when this is unset. |
+
+### Payment lifecycle
+
+A booking reaches `CONFIRMED` when the host approves it (or immediately for
+`INSTANT_BOOK`). Payment follows confirmation — it does not confirm a booking.
+Payment state is:
+
+```
+CREATED ──► PAID ──► REFUNDED
+   │
+   └──► FAILED ──► (retry reuses the same row, back to CREATED)
+```
+
+Rules the code enforces, each with a test:
+
+- **The amount is server-side.** `POST /payments/orders` accepts only a
+  `bookingId`; the total comes from the booking. A tampered `amount` in the
+  body is ignored.
+- **One booking, one payment row.** Enforced by a unique index, not just an
+  application check. A retry after failure reuses the row — the previous
+  implementation inserted a second one and the constraint turned it into an
+  opaque 500, so a failed payment could never be retried.
+- **Success requires a signature.** The browser callback supplies only the
+  order id, payment id and signature; all three are verified server-side. A
+  rejected signature leaves the payment retryable instead of poisoning it.
+- **No transaction spans a provider call.** Order creation and refunds run
+  validate → *provider call with no transaction open* → persist.
+- **Webhooks are authoritative and idempotent.** Verified against the raw body
+  with `RAZORPAY_WEBHOOK_SECRET`, de-duplicated in `payment_provider_events`
+  (unique on provider + event id), and applied through explicit transitions —
+  a late `payment.failed` cannot downgrade a capture, and a replayed capture
+  cannot un-refund a payment.
+- **Refunds are bounded.** The requested amount is checked against what was
+  actually paid minus what was already returned; over-refunding is refused.
+- **`Idempotency-Key` on `POST /orders`, `/verify` and `/refund`.** Backed by
+  the `payment_idempotency_keys` table, scoped to user + operation. Records
+  survive a restart and work across instances. Reusing a key for a different
+  request is rejected.
 
 See `.env.example` for the full list with comments.
 

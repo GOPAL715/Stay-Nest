@@ -8,6 +8,7 @@ import com.staynest.api.entity.Property;
 import com.staynest.api.entity.PropertyAvailability;
 import com.staynest.api.entity.User;
 import com.staynest.api.enums.*;
+import com.staynest.api.exception.BookingDateConflictException;
 import com.staynest.api.exception.BusinessRuleException;
 import com.staynest.api.exception.ConflictException;
 import com.staynest.api.exception.ResourceNotFoundException;
@@ -241,7 +242,7 @@ class BookingServiceImplTest {
                         + result.getPriceBreakdown().getCleaningFee()
                         + result.getPriceBreakdown().getPlatformFee()
                         + result.getPriceBreakdown().getTaxes());
-        verify(bookingRepository).save(booking);
+        verify(bookingRepository).saveAndFlush(booking);
     }
 
     // =========================================================================
@@ -288,7 +289,7 @@ class BookingServiceImplTest {
         // An availability block must be saved
         verify(availabilityRepository).save(argThat(block ->
                 block.getReason() == AvailabilityBlockReason.BOOKED));
-        verify(bookingRepository).save(booking);
+        verify(bookingRepository).saveAndFlush(booking);
         assertThat(result).isEqualTo(expected);
     }
 
@@ -330,7 +331,7 @@ class BookingServiceImplTest {
 
         // Status must remain PENDING — confirm() must NOT have been called
         assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING);
-        verify(bookingRepository).save(booking);
+        verify(bookingRepository).saveAndFlush(booking);
         // No availability block must be saved for REQUEST_TO_BOOK at creation time
         verify(availabilityRepository, never()).save(any(PropertyAvailability.class));
         assertThat(result.getStatus()).isEqualTo(BookingStatus.PENDING);
@@ -364,7 +365,7 @@ class BookingServiceImplTest {
         // Since BaseEntity.id is null in unit tests, we need a different strategy.
         // Use a Booking whose host.getId() == null, and pass null as hostId.
         given(bookingRepository.findById(bookingId)).willReturn(Optional.of(booking));
-        given(availabilityRepository.save(any())).willReturn(null);
+        given(availabilityRepository.saveAndFlush(any())).willReturn(null);
         given(bookingRepository.save(booking)).willReturn(booking);
         given(bookingMapper.toBookingResponse(booking)).willReturn(expected);
 
@@ -372,7 +373,7 @@ class BookingServiceImplTest {
         BookingResponse result = bookingService.confirmBooking(bookingId, null);
 
         assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
-        verify(availabilityRepository).save(argThat(block ->
+        verify(availabilityRepository).saveAndFlush(argThat(block ->
                 block.getReason() == AvailabilityBlockReason.BOOKED));
         verify(bookingRepository).save(booking);
         assertThat(result).isEqualTo(expected);
@@ -454,7 +455,7 @@ class BookingServiceImplTest {
         given(bookingRepository.existsConflictingBooking(any(), anyList(), any(), any()))
                 .willReturn(true); // conflict exists
 
-        assertThrows(ConflictException.class,
+        assertThrows(BookingDateConflictException.class,
                 () -> bookingService.createBooking(request, guestId));
 
         verify(bookingRepository, never()).save(any());
@@ -487,7 +488,7 @@ class BookingServiceImplTest {
         given(availabilityRepository.findOverlapping(any(), any(), any()))
                 .willReturn(List.of(block));
 
-        assertThrows(ConflictException.class,
+        assertThrows(BookingDateConflictException.class,
                 () -> bookingService.createBooking(request, guestId));
 
         verify(bookingRepository, never()).save(any());

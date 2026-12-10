@@ -1,6 +1,7 @@
 package com.staynest.api.dto.response;
 
 import com.staynest.api.enums.ReviewerType;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -9,6 +10,7 @@ import java.util.UUID;
 
 @Getter
 @Builder
+@AllArgsConstructor
 public class ReviewResponse {
 
     private UUID id;

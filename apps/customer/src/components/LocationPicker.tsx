@@ -57,7 +57,12 @@ export function LocationPicker({
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [approximateMatch, setApproximateMatch] = useState(false);
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  // Latest-callback ref, updated after commit (never during render).
+  // The ref is only read from the marker dragend handler, which runs
+  // after commit, so the timing change is unobservable.
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
 
   const center: [number, number] = value
     ? [value.latitude, value.longitude]

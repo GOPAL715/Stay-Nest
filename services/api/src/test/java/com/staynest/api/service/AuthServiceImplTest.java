@@ -14,6 +14,8 @@ import com.staynest.api.mapper.UserMapper;
 import com.staynest.api.repository.RefreshTokenRepository;
 import com.staynest.api.repository.UserRepository;
 import com.staynest.api.security.JwtService;
+import com.staynest.api.security.RefreshTokenHasher;
+import com.staynest.api.security.RefreshTokenReuseDetector;
 import com.staynest.api.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -61,13 +65,83 @@ class AuthServiceImplTest {
     @Mock
     private LoginAttemptService loginAttemptService;
 
+    /**
+     * Phase 3: a real hasher so tests exercise the actual hashing path.
+     *
+     * <p>Not a Mockito @Spy: the class has no no-arg constructor, and @Spy on an
+     * instance-initialised field interacts badly with strict stubs. It is passed
+     */
+    private final RefreshTokenHasher refreshTokenHasher =
+            new RefreshTokenHasher("unit-test-secret-that-is-long-enough-for-hmac-sha256");
+
+    @Mock
+    private RateLimitService rateLimitService;
+
+    /** Real collaborator: reuse detection must commit despite the rollback. */
+    private final RefreshTokenReuseDetector reuseDetector =
+            new RefreshTokenReuseDetector(refreshTokenRepository);
+
     @Mock
     private PasswordEncoder passwordEncoder;
 
     // --- Subject under test ---
 
-    @InjectMocks
+    /**
+     * Constructed explicitly rather than via {@code @InjectMocks}.
+     *
+     * <p>AuthServiceImpl gained two collaborators in Phase 3
+     * ({@code RefreshTokenHasher}, {@code RateLimitService}) and now has ten
+     * constructor parameters, which is at the limit where Mockito's implicit
+     * constructor selection becomes unreliable. Explicit construction makes the
+     * wiring obvious and keeps the test stable as dependencies are added.
+     */
     private AuthServiceImpl authService;
+
+    @BeforeEach
+    void setUp() {
+        authService = new AuthServiceImpl(
+                userRepository,
+                refreshTokenRepository,
+                userFactory,
+                jwtService,
+                refreshTokenHasher,
+                reuseDetector,
+                userMapper,
+                emailService,
+                loginAttemptService,
+                rateLimitService,
+                passwordEncoder);
+
+        ReflectionTestUtils.setField(authService, "refreshTokenExpiryMs", 604800000L);
+        ReflectionTestUtils.setField(authService, "emailVerificationRequired", true);
+        // Rate limiting is not the subject of these pre-existing auth tests, so
+        // every attempt is allowed by default. Limiting behaviour is covered
+        // separately in the security integration tests.
+        ReflectionTestUtils.setField(authService, "rateLimitWindowSeconds", 900L);
+        ReflectionTestUtils.setField(authService, "loginMaxAttempts", 5);
+        ReflectionTestUtils.setField(authService, "registerMaxAttempts", 5);
+        ReflectionTestUtils.setField(authService, "forgotPasswordMaxAttempts", 5);
+        ReflectionTestUtils.setField(authService, "resetPasswordMaxAttempts", 5);
+        ReflectionTestUtils.setField(authService, "verifyOtpMaxAttempts", 8);
+        ReflectionTestUtils.setField(authService, "resendOtpMaxAttempts", 3);
+        ReflectionTestUtils.setField(authService, "refreshMaxAttempts", 30);
+
+        lenient().when(rateLimitService.tryAcquire(any(), anyInt(), anyLong()))
+                .thenReturn(true);
+        lenient().when(rateLimitService.retryAfterSeconds(any())).thenReturn(0L);
+
+        // The key-factory methods are also mocks, so they would otherwise return
+        // null; the matchers above use any() rather than anyString() for that
+        // reason. Stub them to realistic values so the service sees a real key.
+        lenient().when(rateLimitService.loginKey(anyString())).thenAnswer(i -> "rl:login:" + i.getArgument(0));
+        lenient().when(rateLimitService.registerKey(anyString())).thenAnswer(i -> "rl:register:" + i.getArgument(0));
+        lenient().when(rateLimitService.forgotPasswordKey(anyString())).thenAnswer(i -> "rl:forgot:" + i.getArgument(0));
+        lenient().when(rateLimitService.resetPasswordKey(anyString())).thenAnswer(i -> "rl:reset:" + i.getArgument(0));
+        lenient().when(rateLimitService.verifyOtpKey(anyString())).thenAnswer(i -> "rl:verify-otp:" + i.getArgument(0));
+        lenient().when(rateLimitService.resendOtpKey(anyString())).thenAnswer(i -> "rl:resend-otp:" + i.getArgument(0));
+        lenient().when(rateLimitService.refreshKey(anyString())).thenAnswer(i -> "rl:refresh:" + i.getArgument(0));
+    }
+
 
     // --- Constants ---
 
@@ -75,12 +149,6 @@ class AuthServiceImplTest {
     private static final String TEST_PASSWORD    = "SecurePass@123";
     private static final String TEST_ACCESS_TOKEN  = "access-token-value";
     private static final String TEST_REFRESH_TOKEN = "refresh-token-value";
-
-    @BeforeEach
-    void setUp() {
-        ReflectionTestUtils.setField(authService, "refreshTokenExpiryMs", 604800000L);
-        ReflectionTestUtils.setField(authService, "emailVerificationRequired", true);
-    }
 
     // =========================================================================
     // Helper factories
@@ -160,18 +228,39 @@ class AuthServiceImplTest {
         when(userMapper.toUserResponse(user)).thenReturn(mockUserResponse());
 
         // act
-        AuthResponse response = authService.register(request);
+        AuthSession session = authService.register(request);
+        AuthResponse response = session.response();
 
         // assert
         assertThat(response).isNotNull();
         assertThat(response.getAccessToken()).isEqualTo(TEST_ACCESS_TOKEN);
-        assertThat(response.getRefreshToken()).isEqualTo(TEST_REFRESH_TOKEN);
         assertThat(response.getTokenType()).isEqualTo("Bearer");
+
+        // Phase 3: the server now generates its own 256-bit random refresh
+        // token, so the value is no longer a caller-supplied constant. What
+        // matters is that it is a non-blank value that was never persisted,
+        // and that it is held OUTSIDE the body-safe DTO.
+        assertThat(session.rawRefreshToken())
+                .as("a fresh random refresh token is issued")
+                .isNotBlank()
+                .isNotEqualTo(TEST_REFRESH_TOKEN);
+
+        // The raw token must not be written to the database — only its hash.
+        org.mockito.ArgumentCaptor<RefreshToken> captor =
+                org.mockito.ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokenRepository).save(captor.capture());
+        assertThat(captor.getValue().getToken())
+                .as("raw refresh token must never be persisted").isNull();
+        assertThat(captor.getValue().getTokenHash())
+                .as("only the hash is persisted")
+                .isNotBlank()
+                .isNotEqualTo(session.rawRefreshToken());
+        assertThat(captor.getValue().getFamilyId())
+                .as("a new session starts its own rotation family").isNotNull();
 
         verify(userRepository).save(user);
         verify(emailService).sendOtpEmail(eq(TEST_EMAIL), anyString());
         verify(jwtService).generateAccessToken(user);
-        verify(refreshTokenRepository).save(any(RefreshToken.class));
     }
 
     @Test
@@ -272,7 +361,7 @@ class AuthServiceImplTest {
         when(userMapper.toUserResponse(user)).thenReturn(mockUserResponse());
 
         // act
-        AuthResponse response = authService.login(loginRequest());
+        AuthResponse response = authService.login(loginRequest()).response();
 
         // assert
         assertThat(response).isNotNull();
@@ -359,7 +448,7 @@ class AuthServiceImplTest {
         when(userMapper.toUserResponse(user)).thenReturn(mockUserResponse());
 
         // act
-        AuthResponse response = authService.refreshToken(TEST_REFRESH_TOKEN);
+        AuthResponse response = authService.refreshToken(TEST_REFRESH_TOKEN).response();
 
         // assert
         assertThat(response).isNotNull();
@@ -383,7 +472,7 @@ class AuthServiceImplTest {
     }
 
     @Test
-    void refreshToken_expiredToken_deletesTokenAndThrowsAuthenticationException() {
+    void refreshToken_expiredToken_isRevokedNotDeletedAndThrowsAuthenticationException() {
         // arrange
         User user = mockUser(UserStatus.ACTIVE);
         RefreshToken expiredToken = mockRefreshToken(user, false, true);
@@ -393,7 +482,11 @@ class AuthServiceImplTest {
         // act & assert
         assertThrows(AuthenticationException.class, () -> authService.refreshToken(TEST_REFRESH_TOKEN));
 
-        verify(refreshTokenRepository).delete(expiredToken);
+        // Phase 3: an expired session is now REVOKED rather than deleted, so the
+        // attempt stays auditable and replaying it is detectable.
+        assertThat(expiredToken.isRevoked()).isTrue();
+        verify(refreshTokenRepository).save(expiredToken);
+        verify(refreshTokenRepository, never()).delete(any());
         verify(jwtService, never()).generateAccessToken(any());
     }
 
@@ -419,12 +512,23 @@ class AuthServiceImplTest {
     }
 
     @Test
-    void logout_tokenNotFound_noExceptionThrown() {
-        // arrange
+    void logout_unknownToken_noExceptionThrown() {
+        // arrange — no session exists for this token
         when(refreshTokenRepository.findByToken("unknown-token")).thenReturn(Optional.empty());
 
-        // act & assert — should complete without throwing
+        // act & assert — logout is idempotent and must not fail when the token
+        // is already gone (e.g. the session expired or was revoked elsewhere).
         authService.logout("unknown-token");
+
+        verify(refreshTokenRepository, never()).save(any());
+    }
+
+    @Test
+    void logout_blankToken_isANoOp() {
+        // A logout with no token at all (e.g. the cookie was already cleared)
+        // must succeed rather than fail.
+        authService.logout(null);
+        authService.logout("   ");
 
         verify(refreshTokenRepository, never()).save(any());
     }

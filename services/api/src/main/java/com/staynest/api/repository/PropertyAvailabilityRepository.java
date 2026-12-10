@@ -19,8 +19,8 @@ public interface PropertyAvailabilityRepository extends JpaRepository<PropertyAv
     @Query("""
             SELECT pa FROM PropertyAvailability pa
             WHERE pa.property.id = :propertyId
-              AND pa.startDate <= :endDate
-              AND pa.endDate >= :startDate
+              AND pa.startDate < :endDate
+              AND pa.endDate > :startDate
             """)
     List<PropertyAvailability> findOverlapping(
             @Param("propertyId") UUID propertyId,

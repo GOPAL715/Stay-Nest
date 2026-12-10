@@ -5,6 +5,7 @@ import com.staynest.api.enums.CancellationPolicy;
 import com.staynest.api.enums.PropertyType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -12,6 +13,7 @@ import java.math.BigDecimal;
 
 @Getter
 @Builder
+@AllArgsConstructor
 @Schema(description = "Request to create a new property listing")
 public class CreatePropertyRequest {
 

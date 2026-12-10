@@ -1,6 +1,7 @@
 package com.staynest.api.dto.request;
 
 import jakarta.validation.constraints.*;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -8,6 +9,7 @@ import java.util.UUID;
 
 @Getter
 @Builder
+@AllArgsConstructor
 public class SubmitReviewRequest {
 
     @NotNull(message = "Booking ID is required")
