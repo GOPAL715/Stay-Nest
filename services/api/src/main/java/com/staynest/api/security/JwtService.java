@@ -2,6 +2,7 @@ package com.staynest.api.security;
 
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -77,7 +78,12 @@ public class JwtService {
         byte[] keyBytes;
         try {
             keyBytes = Decoders.BASE64.decode(secretKey);
-        } catch (IllegalArgumentException ex) {
+        } catch (IllegalArgumentException | DecodingException ex) {
+            // NOTE: JJWT's decoder throws DecodingException (a JwtException,
+            // NOT an IllegalArgumentException) for invalid Base64 — catching
+            // only IllegalArgumentException here previously let plain-text
+            // dev secrets fail token issuance with a 500 instead of falling
+            // back as intended.
             // Development fallback values are plain text (clearly NOT a production secret).
             // Production must always set JWT_SECRET to a strong Base64 value.
             log.warn("JWT_SECRET is not valid Base64 — using raw UTF-8 bytes (local development only)");
