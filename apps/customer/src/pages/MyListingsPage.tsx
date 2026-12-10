@@ -106,7 +106,11 @@ export function MyListingsPage() {
               </div>
 
               <div className="mt-6 flex flex-wrap gap-2 border-t border-gray-150 pt-4">
-                <Link to={`/properties/${listing.id}`} className="btn-secondary flex-1 text-center text-xs">
+                <Link
+                  to="/properties/$propertyId"
+                  params={{ propertyId: listing.id }}
+                  className="btn-secondary flex-1 text-center text-xs"
+                >
                   View Detail
                 </Link>
                 {EDITABLE_STATUSES.includes(listing.status as (typeof EDITABLE_STATUSES)[number]) && (

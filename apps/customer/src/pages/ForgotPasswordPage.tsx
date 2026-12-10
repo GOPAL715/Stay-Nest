@@ -7,7 +7,7 @@ import { apiFetch } from '../services/apiFetch';
 import type { ApiEnvelope } from '../types/api';
 
 const schema = z.object({
-  email: z.string().email('Enter a valid email'),
+  email: z.email('Enter a valid email'),
 });
 
 type FormData = z.infer<typeof schema>;
