@@ -58,7 +58,7 @@ public class RazorpayPaymentGateway implements PaymentGateway {
         options.put("currency", currency);
         options.put("receipt", receipt);
         try {
-            return new RazorpayClient(keyId, keySecret).orders.create(options).get("id");
+            return submitOrder(options);
         } catch (RazorpayException e) {
             // The provider message is not echoed to the client: it can contain
             // account-identifying detail. A stable application code is returned.
@@ -71,11 +71,26 @@ public class RazorpayPaymentGateway implements PaymentGateway {
         JSONObject request = new JSONObject();
         request.put("amount", amountPaise);
         try {
-            return new RazorpayClient(keyId, keySecret)
-                    .payments.refund(providerPaymentId, request).get("id");
+            return submitRefund(providerPaymentId, request);
         } catch (RazorpayException e) {
             throw new PaymentProviderException("Refund failed at the payment provider", e);
         }
+    }
+
+    /**
+     * Network seam: performs the actual Razorpay order call. Protected (not
+     * private) so tests can substitute a fake and verify request building and
+     * exception translation offline — the SDK client itself has no injectable
+     * HTTP transport. Production behaviour is exactly this method.
+     */
+    protected String submitOrder(JSONObject options) throws RazorpayException {
+        return new RazorpayClient(keyId, keySecret).orders.create(options).get("id");
+    }
+
+    /** Network seam for refunds; see {@link #submitOrder(JSONObject)}. */
+    protected String submitRefund(String providerPaymentId, JSONObject request) throws RazorpayException {
+        return new RazorpayClient(keyId, keySecret)
+                .payments.refund(providerPaymentId, request).get("id");
     }
 
     @Override

@@ -7,7 +7,11 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 
+import com.razorpay.RazorpayException;
+import org.json.JSONObject;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The signature paths of RazorpayPaymentGateway are pure HMAC checks and
@@ -18,11 +22,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * would have been accepted in live mode. (Same
  * construction Razorpay documents: hex HMAC-SHA256 of
  * "orderId|paymentId" with the key secret; hex HMAC of the raw body with
- * the webhook secret). createOrder/createRefund perform live network I/O
- * to api.razorpay.com and have no injectable client seam in the SDK
- * wrapper, so they are intentionally not exercised offline — they are
- * covered indirectly by PaymentServiceImpl's provider-exception handling
- * tests via the demo gateway.
+ * the webhook secret). createOrder/createRefund are exercised offline
+ * through the gateway's protected submitOrder/submitRefund seam (the SDK
+ * client itself performs live network I/O and is the only untestable
+ * residue); request building and exception translation are asserted here.
  */
 class RazorpayPaymentGatewayTest {
 
@@ -107,5 +110,84 @@ class RazorpayPaymentGatewayTest {
         String signature = hmacHex(WEBHOOK_SECRET, "{\"amount\":100}");
 
         assertThat(gateway().verifyWebhookSignature("{\"amount\":999}", signature)).isFalse();
+    }
+
+    // ── createOrder / createRefund via the protected network seam ──────────
+
+    /** Fake gateway: captures the SDK request objects instead of doing HTTP. */
+    private static final class FakeGateway extends RazorpayPaymentGateway {
+        JSONObject capturedOrderOptions;
+        String capturedRefundPaymentId;
+        JSONObject capturedRefundRequest;
+        String orderFailure;
+        String refundFailure;
+
+        FakeGateway() {
+            super("rzp_test_key", KEY_SECRET, WEBHOOK_SECRET);
+        }
+
+        @Override
+        protected String submitOrder(JSONObject options) throws RazorpayException {
+            this.capturedOrderOptions = options;
+            if (orderFailure != null) throw new RazorpayException(orderFailure);
+            return "order_test_1";
+        }
+
+        @Override
+        protected String submitRefund(String providerPaymentId, JSONObject request) throws RazorpayException {
+            this.capturedRefundPaymentId = providerPaymentId;
+            this.capturedRefundRequest = request;
+            if (refundFailure != null) throw new RazorpayException(refundFailure);
+            return "rfnd_test_1";
+        }
+    }
+
+    @Test
+    void createOrderBuildsSdkOptionsAndReturnsProviderId() throws Exception {
+        FakeGateway gateway = new FakeGateway();
+
+        String orderId = gateway.createOrder(250000L, "INR", "booking-9");
+
+        assertThat(orderId).isEqualTo("order_test_1");
+        assertThat(gateway.capturedOrderOptions.getLong("amount")).isEqualTo(250000L);
+        assertThat(gateway.capturedOrderOptions.getString("currency")).isEqualTo("INR");
+        assertThat(gateway.capturedOrderOptions.getString("receipt")).isEqualTo("booking-9");
+    }
+
+    @Test
+    void createOrderProviderFailureIsTranslatedWithoutLeakingDetail() {
+        FakeGateway gateway = new FakeGateway();
+        gateway.orderFailure = "account rzp_live_SECRETXYZ rejected: bad signature";
+
+        PaymentProviderException ex = assertThrows(PaymentProviderException.class,
+                () -> gateway.createOrder(100L, "INR", "r1"));
+
+        assertThat(ex.getMessage()).isEqualTo("Order creation failed at the payment provider");
+        assertThat(ex.getMessage()).doesNotContain("SECRETXYZ");
+        assertThat(ex.getCause()).isInstanceOf(RazorpayException.class);
+    }
+
+    @Test
+    void createRefundBuildsSdkRequestAndReturnsProviderId() throws Exception {
+        FakeGateway gateway = new FakeGateway();
+
+        String refundId = gateway.createRefund("pay_123", 45000L, "booking-9-refund");
+
+        assertThat(refundId).isEqualTo("rfnd_test_1");
+        assertThat(gateway.capturedRefundPaymentId).isEqualTo("pay_123");
+        assertThat(gateway.capturedRefundRequest.getLong("amount")).isEqualTo(45000L);
+    }
+
+    @Test
+    void createRefundProviderFailureIsTranslatedWithoutLeakingDetail() {
+        FakeGateway gateway = new FakeGateway();
+        gateway.refundFailure = "internal detail SECRETABC";
+
+        PaymentProviderException ex = assertThrows(PaymentProviderException.class,
+                () -> gateway.createRefund("pay_123", 100L, "r"));
+
+        assertThat(ex.getMessage()).isEqualTo("Refund failed at the payment provider");
+        assertThat(ex.getMessage()).doesNotContain("SECRETABC");
+        assertThat(ex.getCause()).isInstanceOf(RazorpayException.class);
     }
 }
