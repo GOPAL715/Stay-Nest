@@ -31,6 +31,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # Optional (ai profile): the API also works without it — chat then
+      # falls back to demo answers. required:false keeps plain
+      # `docker compose up` from demanding the profile.
+      ollama:
+        condition: service_healthy
+        required: false
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-staynest}
@@ -57,10 +63,15 @@ services:
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       # Separate from the API key secret: Razorpay signs webhooks with it.
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
-      AI_PROVIDER: ${AI_PROVIDER:-demo}
-      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      # Local dev defaults to the bundled Ollama container (ai profile):
+      # start it with `docker compose --profile ai up -d`, then pull the
+      # model once: `docker compose exec ollama ollama pull llama3.2:3b`.
+      # Alternatives: AI_BASE_URL=http://host.docker.internal:11434/v1 for a
+      # host-installed Ollama, or AI_PROVIDER=demo for no LLM at all.
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AI_BASE_URL: ${AI_BASE_URL:-http://ollama:11434/v1}
       AI_API_KEY: ${AI_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      AI_MODEL: ${AI_MODEL:-llama3.2:3b}
       AI_CHAT_RATE_LIMIT: ${AI_CHAT_RATE_LIMIT:-20}
       AI_CHAT_WINDOW_SECONDS: ${AI_CHAT_WINDOW_SECONDS:-60}
       REDIS_HOST: ${REDIS_HOST:-localhost}
@@ -71,6 +82,27 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
+
+  # Optional: Ollama LLM server for the AI concierge (no host install).
+  # Start with: docker compose --profile ai up -d
+  # Pull a model once (persisted in the ollama_data volume):
+  #   docker compose exec ollama ollama pull llama3.2:3b
+  ollama:
+    image: ollama/ollama:latest
+    container_name: staynest-ollama
+    restart: unless-stopped
+    profiles:
+      - ai
+    ports:
+      - "11434:11434"   # host can also query/debug it; drop if a host Ollama uses the port
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "ps"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   # Optional: MailHog for local email testing (remove in prod)
   mailhog:
@@ -100,6 +132,7 @@ volumes:
   postgres_data:
     driver: local
   redis_data:
+  ollama_data:
 
 networks:
   default:
