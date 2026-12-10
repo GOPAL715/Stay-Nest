@@ -198,4 +198,74 @@ class AdminListingServiceImplTest {
         assertThrows(ResourceNotFoundException.class,
                 () -> adminListingService.approveListing(propertyId, UUID.randomUUID()));
     }
+
+    @Test
+    void rejectListing_notPending_throwsBusinessRuleException() {
+        UUID propertyId = UUID.randomUUID();
+        Property property = pendingProperty(host());
+        property.approve();
+        given(propertyRepository.findById(propertyId)).willReturn(Optional.of(property));
+
+        assertThrows(BusinessRuleException.class, () -> adminListingService.rejectListing(
+                propertyId, ModerationActionRequest.builder().reason("Late").build(), UUID.randomUUID()));
+        verify(emailService, never()).sendGenericEmail(any(), any(), any());
+    }
+
+    @Test
+    void requestChanges_sendsReasonAndReturnsToDraft() {
+        UUID propertyId = UUID.randomUUID();
+        User host = host();
+        Property property = pendingProperty(host);
+        given(propertyRepository.findById(propertyId)).willReturn(Optional.of(property));
+        given(propertyRepository.save(property)).willReturn(property);
+        given(propertyMapper.toPropertyResponse(property)).willReturn(
+                PropertyResponse.builder().title("Beach Villa").status(PropertyStatus.DRAFT).build());
+
+        PropertyResponse result = adminListingService.requestChanges(propertyId,
+                ModerationActionRequest.builder().reason("Description too vague").build(), UUID.randomUUID());
+
+        assertThat(property.getStatus()).isEqualTo(PropertyStatus.DRAFT);
+        assertThat(property.getRejectionReason()).isEqualTo("Description too vague");
+        assertThat(result.getStatus()).isEqualTo(PropertyStatus.DRAFT);
+        verify(emailService).sendGenericEmail(eq(host.getEmail()),
+                contains("Changes requested"), contains("Description too vague"));
+    }
+
+    @Test
+    void suspendListing_notActive_throwsBusinessRuleException() {
+        UUID propertyId = UUID.randomUUID();
+        Property property = pendingProperty(host()); // PENDING, not ACTIVE
+        given(propertyRepository.findById(propertyId)).willReturn(Optional.of(property));
+
+        assertThrows(BusinessRuleException.class, () -> adminListingService.suspendListing(
+                propertyId, ModerationActionRequest.builder().reason("X").build(), UUID.randomUUID()));
+    }
+
+    @Test
+    void suspendListing_cancelsEachPendingBookingWithReason() {
+        UUID propertyId = UUID.randomUUID();
+        User host = host();
+        Property property = pendingProperty(host);
+        property.approve();
+        var pendingBooking = com.staynest.api.entity.Booking.builder()
+                .property(property).host(host).status(BookingStatus.PENDING).build();
+        pendingBooking.setId(UUID.randomUUID());
+        ModerationActionRequest request = ModerationActionRequest.builder().reason("Policy violation").build();
+
+        given(propertyRepository.findById(propertyId)).willReturn(Optional.of(property));
+        given(bookingRepository.findByPropertyIdAndStatus(propertyId, BookingStatus.PENDING))
+                .willReturn(List.of(pendingBooking));
+        given(propertyRepository.save(property)).willReturn(property);
+        given(propertyMapper.toPropertyResponse(property)).willReturn(
+                PropertyResponse.builder().title("Beach Villa").build());
+
+        adminListingService.suspendListing(propertyId, request, UUID.randomUUID());
+
+        assertThat(property.getStatus()).isEqualTo(PropertyStatus.SUSPENDED);
+        assertThat(pendingBooking.getStatus()).isEqualTo(BookingStatus.CANCELLED);
+        assertThat(pendingBooking.getCancellationReason())
+                .isEqualTo("Property suspended by admin: Policy violation");
+        verify(bookingRepository).save(pendingBooking);
+        verify(emailService).sendGenericEmail(eq(host.getEmail()), contains("suspended"), contains("Policy violation"));
+    }
 }

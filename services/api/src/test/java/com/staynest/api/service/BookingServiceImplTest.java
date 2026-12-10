@@ -855,4 +855,128 @@ class BookingServiceImplTest {
         assertThat(confirmedBooking.getCancellationReason()).isEqualTo(reason);
         assertThat(result).isEqualTo(expected);
     }
+
+    // =========================================================================
+    // Additional branch coverage (2026-12-10)
+    // =========================================================================
+
+    @Test
+    void createBooking_ownProperty_throwsBusinessRule() {
+        UUID guestId = UUID.randomUUID();
+        UUID propertyId = UUID.randomUUID();
+        User guestUser = guest();
+        User hostUser = host();
+        hostUser.setId(guestId); // host IS the would-be guest
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.FLEXIBLE);
+
+        given(propertyRepository.findById(propertyId)).willReturn(Optional.of(prop));
+        given(userRepository.findById(guestId)).willReturn(Optional.of(guestUser));
+
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+                () -> bookingService.createBooking(createRequest(propertyId, 2), guestId));
+        assertThat(ex.getMessage()).contains("cannot book your own property");
+        verify(bookingRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createBooking_nonExclusionIntegrityErrorIsRethrownUnchanged() {
+        UUID guestId = UUID.randomUUID();
+        UUID propertyId = UUID.randomUUID();
+        User guestUser = guest();
+        User hostUser = host();
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.FLEXIBLE);
+        CreateBookingRequest request = createRequest(propertyId, 4);
+        Booking booking = pendingBooking(prop, guestUser, hostUser);
+
+        given(propertyRepository.findById(propertyId)).willReturn(Optional.of(prop));
+        given(userRepository.findById(guestId)).willReturn(Optional.of(guestUser));
+        given(bookingRepository.existsConflictingBooking(any(), anyList(), any(), any())).willReturn(false);
+        given(availabilityRepository.findOverlapping(any(), any(), any())).willReturn(Collections.emptyList());
+        given(priceCalculationService.calculate(any(), any(), any())).willReturn(standardPricing());
+        given(bookingFactory.createBooking(any(), any(), any(), any(), any())).willReturn(booking);
+        var dupKey = new org.springframework.dao.DataIntegrityViolationException("duplicate key",
+                new java.sql.SQLException("duplicate key value violates unique constraint", "23505"));
+        given(bookingRepository.saveAndFlush(booking)).willThrow(dupKey);
+
+        org.springframework.dao.DataIntegrityViolationException thrown =
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                        () -> bookingService.createBooking(request, guestId));
+        assertThat(thrown).isSameAs(dupKey);
+    }
+
+    @Test
+    void confirmBooking_exclusionViolationTranslatedToConflict() {
+        UUID bookingId = UUID.randomUUID();
+        User hostUser = host();
+        User guestUser = guest();
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.MODERATE);
+        Booking booking = pendingBooking(prop, guestUser, hostUser);
+
+        given(bookingRepository.findById(bookingId)).willReturn(Optional.of(booking));
+        given(availabilityRepository.saveAndFlush(any())).willThrow(
+                new org.springframework.dao.DataIntegrityViolationException("exclusion",
+                        new java.sql.SQLException("conflicting key value violates exclusion constraint", "23P01")));
+
+        assertThrows(BookingDateConflictException.class, () -> bookingService.confirmBooking(bookingId, null));
+    }
+
+    @Test
+    void cancelBooking_strangerWithUnknownActorDenied() {
+        UUID bookingId = UUID.randomUUID();
+        UUID guestId = UUID.randomUUID();
+        User guestUser = guest();
+        guestUser.setId(guestId);
+        User hostUser = host();
+        hostUser.setId(UUID.randomUUID());
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.FLEXIBLE);
+        Booking booking = pendingBooking(prop, guestUser, hostUser);
+        UUID strangerId = UUID.randomUUID();
+
+        given(bookingRepository.findById(bookingId)).willReturn(Optional.of(booking));
+        given(userRepository.findById(strangerId)).willReturn(Optional.empty());
+
+        assertThrows(AccessDeniedException.class,
+                () -> bookingService.cancelBooking(bookingId, strangerId, "not mine"));
+    }
+
+    @Test
+    void cancelBooking_guestWhoseUserRowVanishedThrowsNotFound() {
+        UUID bookingId = UUID.randomUUID();
+        UUID guestId = UUID.randomUUID();
+        User guestUser = guest();
+        guestUser.setId(guestId);
+        User hostUser = host();
+        hostUser.setId(UUID.randomUUID());
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.FLEXIBLE);
+        Booking booking = pendingBooking(prop, guestUser, hostUser);
+
+        given(bookingRepository.findById(bookingId)).willReturn(Optional.of(booking));
+        given(userRepository.findById(guestId)).willReturn(Optional.empty());
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                () -> bookingService.cancelBooking(bookingId, guestId, "changed my mind"));
+        assertThat(ex.getMessage()).contains("Actor not found");
+    }
+
+    @Test
+    void getBookingById_guestAndHostAllowedStrangerDenied() {
+        UUID bookingId = UUID.randomUUID();
+        UUID guestId = UUID.randomUUID();
+        UUID hostId = UUID.randomUUID();
+        User guestUser = guest();
+        guestUser.setId(guestId);
+        User hostUser = host();
+        hostUser.setId(hostId);
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.FLEXIBLE);
+        Booking booking = pendingBooking(prop, guestUser, hostUser);
+        BookingResponse expected = bookingResponseWith(BookingStatus.PENDING);
+
+        given(bookingRepository.findById(bookingId)).willReturn(Optional.of(booking));
+        given(bookingMapper.toBookingResponse(booking)).willReturn(expected);
+
+        assertThat(bookingService.getBookingById(bookingId, guestId)).isEqualTo(expected);
+        assertThat(bookingService.getBookingById(bookingId, hostId)).isEqualTo(expected);
+        assertThrows(AccessDeniedException.class,
+                () -> bookingService.getBookingById(bookingId, UUID.randomUUID()));
+    }
 }

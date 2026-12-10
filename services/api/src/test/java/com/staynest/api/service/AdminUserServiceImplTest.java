@@ -1,5 +1,6 @@
 package com.staynest.api.service;
 
+import com.staynest.api.dto.request.CreateAdminRequest;
 import com.staynest.api.dto.response.UserResponse;
 import com.staynest.api.entity.User;
 import com.staynest.api.enums.UserRole;
@@ -34,6 +35,7 @@ class AdminUserServiceImplTest {
 
     @Mock private UserRepository userRepository;
     @Mock private UserMapper userMapper;
+    @Mock private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     @InjectMocks
     private AdminUserServiceImpl adminUserService;
@@ -142,5 +144,82 @@ class AdminUserServiceImplTest {
         given(userRepository.findById(userId)).willReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> adminUserService.getUserById(userId));
+    }
+
+    // ── createAdminUser (previously untested) ───────────────────────────────
+
+    private CreateAdminRequest createRequest(UserRole role) {
+        return CreateAdminRequest.builder()
+                .email("  NewAdmin@Example.COM ")
+                .password("password123")
+                .firstName("  New  ")
+                .lastName("  Admin  ")
+                .phone("9999999999")
+                .role(role)
+                .build();
+    }
+
+    @Test
+    void createAdminUser_success_normalizesEmailEncodesPasswordAndPreActivates() {
+        given(userRepository.existsByEmail("newadmin@example.com")).willReturn(false);
+        given(passwordEncoder.encode("password123")).willReturn("bcrypt-hash");
+        org.mockito.Mockito.when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.when(userMapper.toUserResponse(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            return UserResponse.builder().email(u.getEmail()).role(u.getRole()).build();
+        });
+
+        UserResponse result = adminUserService.createAdminUser(
+                createRequest(UserRole.SUPPORT_AGENT), UUID.randomUUID());
+
+        assertThat(result.getEmail()).isEqualTo("newadmin@example.com");
+        org.mockito.ArgumentCaptor<User> captor = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        User saved = captor.getValue();
+        assertThat(saved.getEmail()).isEqualTo("newadmin@example.com");
+        assertThat(saved.getPasswordHash()).isEqualTo("bcrypt-hash");
+        assertThat(saved.getFirstName()).isEqualTo("New");
+        assertThat(saved.getStatus()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(saved.isEmailVerified()).isTrue();
+        assertThat(saved.getRole()).isEqualTo(UserRole.SUPPORT_AGENT);
+    }
+
+    @Test
+    void createAdminUser_duplicateEmail_throwsAndNeverSaves() {
+        given(userRepository.existsByEmail("newadmin@example.com")).willReturn(true);
+
+        assertThrows(BusinessRuleException.class, () -> adminUserService.createAdminUser(
+                createRequest(UserRole.PROPERTY_MANAGER), UUID.randomUUID()));
+        verify(userRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void createAdminUser_nonAdminRoles_rejected() {
+        given(userRepository.existsByEmail("newadmin@example.com")).willReturn(false);
+
+        assertThrows(BusinessRuleException.class, () -> adminUserService.createAdminUser(
+                createRequest(UserRole.GUEST), UUID.randomUUID()));
+        assertThrows(BusinessRuleException.class, () -> adminUserService.createAdminUser(
+                createRequest(UserRole.HOST), UUID.randomUUID()));
+        verify(userRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void getUserById_found_returnsMapped() {
+        UUID userId = UUID.randomUUID();
+        User user = guest();
+        given(userRepository.findById(userId)).willReturn(Optional.of(user));
+        given(userMapper.toUserResponse(user)).willReturn(UserResponse.builder().email("guest@example.com").build());
+
+        assertThat(adminUserService.getUserById(userId).getEmail()).isEqualTo("guest@example.com");
+    }
+
+    @Test
+    void updateUserRole_notFound_throws() {
+        UUID userId = UUID.randomUUID();
+        given(userRepository.findById(userId)).willReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> adminUserService.updateUserRole(userId, UserRole.HOST, UUID.randomUUID()));
     }
 }

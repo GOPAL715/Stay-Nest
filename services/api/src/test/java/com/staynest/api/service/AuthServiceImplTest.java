@@ -9,6 +9,7 @@ import com.staynest.api.enums.UserRole;
 import com.staynest.api.enums.UserStatus;
 import com.staynest.api.exception.AuthenticationException;
 import com.staynest.api.exception.BusinessRuleException;
+import com.staynest.api.exception.RateLimitExceededException;
 import com.staynest.api.factory.UserFactory;
 import com.staynest.api.mapper.UserMapper;
 import com.staynest.api.repository.RefreshTokenRepository;
@@ -642,5 +643,172 @@ class AuthServiceImplTest {
 
         verify(userRepository, never()).save(any());
         verify(passwordEncoder, never()).encode(anyString());
+    }
+
+    // =========================================================================
+    // Additional branch coverage (2026-12-10): verifyOtp, resendOtp,
+    // registration without email verification, login unknown-email,
+    // blank refresh token, rate-limit exhaustion, invalid reset token.
+    // =========================================================================
+
+    private VerifyOtpRequest otpRequest(String otp) {
+        // VerifyOtpRequest has no builder/setters (Jackson-only DTO).
+        VerifyOtpRequest request = new VerifyOtpRequest();
+        ReflectionTestUtils.setField(request, "email", TEST_EMAIL);
+        ReflectionTestUtils.setField(request, "otp", otp);
+        return request;
+    }
+
+    private User unverifiedUserWithOtp(String token, Instant expiry) {
+        return User.builder()
+                .email(TEST_EMAIL)
+                .passwordHash("$2a$10$hashed")
+                .firstName("John").lastName("Doe")
+                .role(UserRole.GUEST).status(UserStatus.UNVERIFIED)
+                .emailVerified(false)
+                .verificationToken(token)
+                .verificationTokenExpiry(expiry)
+                .failedLoginAttempts(0)
+                .build();
+    }
+
+    @Test
+    void register_emailVerificationDisabled_skipsOtpEmail() {
+        ReflectionTestUtils.setField(authService, "emailVerificationRequired", false);
+        RegisterRequest request = registerRequest();
+        User user = mockUser(UserStatus.ACTIVE);
+        when(userRepository.existsByEmail(TEST_EMAIL)).thenReturn(false);
+        when(passwordEncoder.encode(TEST_PASSWORD)).thenReturn("$2a$10$hashed");
+        when(userFactory.createNewUser(eq(request), anyString(), anyString())).thenReturn(user);
+        when(userRepository.save(user)).thenReturn(user);
+        when(jwtService.generateAccessToken(user)).thenReturn(TEST_ACCESS_TOKEN);
+        when(refreshTokenRepository.save(any(RefreshToken.class)))
+                .thenReturn(mockRefreshToken(user, false, false));
+        when(jwtService.getAccessTokenExpiryMs()).thenReturn(900000L);
+        when(userMapper.toUserResponse(user)).thenReturn(mockUserResponse());
+
+        AuthSession session = authService.register(request);
+
+        assertThat(session.response().getAccessToken()).isEqualTo(TEST_ACCESS_TOKEN);
+        verify(emailService, never()).sendOtpEmail(anyString(), anyString());
+    }
+
+    @Test
+    void verifyOtp_success_marksVerifiedAndActivates() {
+        User user = unverifiedUserWithOtp("123456", Instant.now().plusSeconds(600));
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.of(user));
+        when(userRepository.save(user)).thenReturn(user);
+
+        authService.verifyOtp(otpRequest("123456"));
+
+        assertThat(user.isEmailVerified()).isTrue();
+        assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
+        verify(userRepository).save(user);
+    }
+
+    @Test
+    void verifyOtp_unknownEmailAndWrongOrMissingCodeRejected() {
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.empty());
+        assertThrows(AuthenticationException.class, () -> authService.verifyOtp(
+                otpRequest("123456")));
+
+        User wrongCode = unverifiedUserWithOtp("111111", Instant.now().plusSeconds(600));
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.of(wrongCode));
+        assertThrows(AuthenticationException.class, () -> authService.verifyOtp(
+                otpRequest("222222")));
+
+        User noToken = unverifiedUserWithOtp(null, Instant.now().plusSeconds(600));
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.of(noToken));
+        assertThrows(AuthenticationException.class, () -> authService.verifyOtp(
+                otpRequest("222222")));
+
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void verifyOtp_expiredOrExpiryMissingRejected() {
+        User expired = unverifiedUserWithOtp("123456", Instant.now().minusSeconds(60));
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.of(expired));
+        assertThrows(AuthenticationException.class, () -> authService.verifyOtp(
+                otpRequest("123456")));
+
+        User noExpiry = unverifiedUserWithOtp("123456", null);
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.of(noExpiry));
+        assertThrows(AuthenticationException.class, () -> authService.verifyOtp(
+                otpRequest("123456")));
+    }
+
+    @Test
+    void verifyOtp_rateLimitedThrows429Type() {
+        when(rateLimitService.tryAcquire(eq("rl:verify-otp:" + TEST_EMAIL), anyInt(), anyLong()))
+                .thenReturn(false);
+        when(rateLimitService.retryAfterSeconds(anyString())).thenReturn(42L);
+
+        RateLimitExceededException ex = assertThrows(RateLimitExceededException.class,
+                () -> authService.verifyOtp(otpRequest("123456")));
+        assertThat(ex.getMessage()).contains("Too many verification attempts");
+        verify(userRepository, never()).findByEmail(anyString());
+    }
+
+    @Test
+    void login_unknownEmailRecordsFailure() {
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.empty());
+
+        assertThrows(AuthenticationException.class, () -> authService.login(loginRequest()));
+        verify(loginAttemptService).recordFailure(TEST_EMAIL);
+    }
+
+    @Test
+    void refreshToken_blankOrNullRejected() {
+        assertThrows(AuthenticationException.class, () -> authService.refreshToken("  "));
+        assertThrows(AuthenticationException.class, () -> authService.refreshToken(null));
+        verify(refreshTokenRepository, never()).findByTokenHash(anyString());
+    }
+
+    @Test
+    void resetPassword_invalidTokenRejected() {
+        when(userRepository.findByResetToken("nope")).thenReturn(Optional.empty());
+
+        assertThrows(AuthenticationException.class, () -> authService.resetPassword(
+                ResetPasswordRequest.builder().token("nope").newPassword("NewSecurePass@456").build()));
+        verify(passwordEncoder, never()).encode(anyString());
+    }
+
+    @Test
+    void resendOtp_successRotatesCodeAndEmails() {
+        User user = unverifiedUserWithOtp("000000", Instant.now().plusSeconds(600));
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.of(user));
+        when(userRepository.save(user)).thenReturn(user);
+
+        authService.resendOtp(TEST_EMAIL);
+
+        assertThat(user.getVerificationToken()).isNotEqualTo("000000");
+        assertThat(user.getVerificationToken()).matches("\\d{6}");
+        assertThat(user.getVerificationTokenExpiry()).isAfter(Instant.now());
+        verify(emailService).sendOtpEmail(eq(TEST_EMAIL), argThat(otp -> otp.matches("\\d{6}")));
+        verify(userRepository).save(user);
+    }
+
+    @Test
+    void resendOtp_unknownEmailAndAlreadyActiveRejected() {
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.empty());
+        assertThrows(AuthenticationException.class, () -> authService.resendOtp(TEST_EMAIL));
+
+        User active = mockUser(UserStatus.ACTIVE);
+        when(userRepository.findByEmail(TEST_EMAIL)).thenReturn(Optional.of(active));
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+                () -> authService.resendOtp(TEST_EMAIL));
+        assertThat(ex.getMessage()).contains("already verified");
+        verify(emailService, never()).sendOtpEmail(anyString(), anyString());
+    }
+
+    @Test
+    void resendOtp_rateLimitedThrows() {
+        when(rateLimitService.tryAcquire(eq("rl:resend-otp:" + TEST_EMAIL), anyInt(), anyLong()))
+                .thenReturn(false);
+        when(rateLimitService.retryAfterSeconds(anyString())).thenReturn(7L);
+
+        assertThrows(RateLimitExceededException.class, () -> authService.resendOtp(TEST_EMAIL));
+        verify(userRepository, never()).findByEmail(anyString());
     }
 }
