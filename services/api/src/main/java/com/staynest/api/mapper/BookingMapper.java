@@ -26,7 +26,8 @@ public interface BookingMapper {
     BookingResponse toBookingResponse(Booking booking);
 
     default String extractCoverPhoto(Booking booking) {
-        if (booking.getProperty().getPhotos() == null || booking.getProperty().getPhotos().isEmpty()) {
+        if (booking.getProperty() == null || booking.getProperty().getPhotos() == null
+                || booking.getProperty().getPhotos().isEmpty()) {
             return null;
         }
         return booking.getProperty().getPhotos().stream()
