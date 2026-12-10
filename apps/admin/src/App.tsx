@@ -8,18 +8,35 @@ import {
   useRouterState,
   Navigate,
 } from '@tanstack/react-router';
+import { lazy, Suspense } from 'react';
 import { PageLoader } from './components/PageLoader';
 import { RoleBadge } from './components/RoleBadge';
 import { AuthProvider, useAuth } from './hooks/useAuth';
-import { AdminLoginPage } from './pages/AdminLoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { ListingsPage } from './pages/ListingsPage';
-import { BookingsPage } from './pages/BookingsPage';
-import { UsersPage } from './pages/UsersPage';
-import { ApplicationsPage } from './pages/ApplicationsPage';
-import { ConfigPage } from './pages/ConfigPage';
-import { CreateAdminPage } from './pages/CreateAdminPage';
 import { hasRole, navItemsForRole } from './utils/roles';
+
+// Route-level code splitting: each portal page loads on first navigation
+// instead of bloating the initial bundle (mirrors the customer app). The
+// shell/LoginPage shell stays static where it is the entry screen.
+const AdminLoginPage = lazy(() =>
+  import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage })),
+);
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const ListingsPage = lazy(() =>
+  import('./pages/ListingsPage').then((m) => ({ default: m.ListingsPage })),
+);
+const BookingsPage = lazy(() =>
+  import('./pages/BookingsPage').then((m) => ({ default: m.BookingsPage })),
+);
+const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
+const ApplicationsPage = lazy(() =>
+  import('./pages/ApplicationsPage').then((m) => ({ default: m.ApplicationsPage })),
+);
+const ConfigPage = lazy(() => import('./pages/ConfigPage').then((m) => ({ default: m.ConfigPage })));
+const CreateAdminPage = lazy(() =>
+  import('./pages/CreateAdminPage').then((m) => ({ default: m.CreateAdminPage })),
+);
 
 function RequireRole({
   children,
@@ -242,7 +259,9 @@ declare module '@tanstack/react-router' {
 export default function App() {
   return (
     <AuthProvider>
-      <RouterProvider router={router} />
+      <Suspense fallback={<PageLoader fullScreen />}>
+        <RouterProvider router={router} />
+      </Suspense>
     </AuthProvider>
   );
 }
