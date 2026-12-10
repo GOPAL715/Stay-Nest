@@ -247,7 +247,12 @@ refresh token to JavaScript or break the comparison.
 `GET /api/v1/auth/csrf` exists because Spring Security 6 materialises the CSRF
 cookie lazily, and with protection scoped to refresh/logout no other request
 resolves it — a cold page load would otherwise reach `/auth/refresh` with no
-token. The SPA calls it once at startup.
+token. The SPA calls it once at startup. It also returns the token in its JSON
+body (`CsrfResponse`): the cookie belongs to the API origin, so on cross-site
+deployments (Vercel → Render) the frontend origin cannot read it via
+`document.cookie` — the SPA therefore keeps the body token in memory and
+echoes that. The token is not a secret; CORS (configured origins only) is what
+stops an arbitrary origin reading the credentialed bootstrap response.
 
 All other endpoints are authenticated with a bearer JWT, which a browser cannot
 attach automatically, so CSRF protection there would add a header requirement
@@ -256,9 +261,13 @@ the preflight succeeds cross-origin.
 
 > **Known limitation (double-submit):** this pattern defends against a
 > cross-site page, not against an attacker who can plant a cookie on the API
-> origin (cookie-tossing from a sibling subdomain). Closing that would need
-> `__Host-` cookie prefixing, which requires same-site deployment, or a signed
-> token bound to the session.
+> origin (cookie-tossing from a sibling subdomain). For single-site
+> deployments this is now closable: set `CSRF_COOKIE_HOST_PREFIX=true` (API)
+> and build the SPAs with `VITE_CSRF_COOKIE_NAME=__Host-XSRF-TOKEN`, which
+> renames the cookie to `__Host-XSRF-TOKEN` with `Path=/` + `Secure` — browsers
+> then refuse values planted by any subdomain. It requires one registrable
+> domain over HTTPS (localhost excepted) and must stay **off** on the
+> cross-site Vercel → Render topology. See DEPLOY.md.
 
 **Rate limiting** covers login, register, forgot/reset password, verify-OTP,
 resend-OTP and refresh. Counters are Redis-backed so limits hold across every
@@ -480,6 +489,8 @@ Free-tier deployment targets:
 Render environment variables: `PORT` (provided by Render), `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`, `FRONTEND_CUSTOMER_URL`, `FRONTEND_ADMIN_URL`, `EMAIL_VERIFICATION_REQUIRED=false` (cloud demo), `PAYMENTS_DEMO_MODE=true`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (bootstrap only), `REDIS_HOST`/`REDIS_PORT` (wired from the Key Value service by the Blueprint).
 
 Vercel customer: `VITE_API_BASE_URL`, `VITE_EMAIL_VERIFICATION_REQUIRED=false`, `VITE_ADMIN_PORTAL_URL`. Vercel admin: `VITE_API_BASE_URL`.
+
+**Step-by-step (accounts, exact values to paste, deployment order, verification checklist, troubleshooting, and the single-server alternative): see [DEPLOY.md](DEPLOY.md).**
 
 ---
 
