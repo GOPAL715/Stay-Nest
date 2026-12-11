@@ -75,6 +75,27 @@ class LoginAttemptServiceImplTest {
     }
 
     @Test
+    void expiredLockoutIsClearedWhenNextFailureIsRecorded() throws Exception {
+        // Lock the account with a zero-minute lockout (already expired),
+        // then record a fresh failure: recordFailure must drop the stale
+        // lock and start counting from zero rather than extending it.
+        ReflectionTestUtils.setField(service, "lockoutDurationMinutes", 0);
+        service.recordFailure("a@example.com");
+        service.recordFailure("a@example.com");
+        service.recordFailure("a@example.com");
+        Thread.sleep(5);
+
+        ReflectionTestUtils.setField(service, "lockoutDurationMinutes", 15);
+        service.recordFailure("a@example.com");
+
+        // Count restarted at 1 (< maxAttempts=3): not locked. Without the
+        // expiry reset the stale count would have re-locked immediately.
+        assertThat(service.isLocked("a@example.com")).isFalse();
+        service.recordFailure("a@example.com");
+        assertThat(service.isLocked("a@example.com")).isFalse();
+    }
+
+    @Test
     void expiredLockoutClearsOnNextFailureAndUnlocks() throws Exception {
         // White-box: backdate an existing lock by reaching into the cache
         // via a zero-minute lockout (lockedUntil == now, i.e. already due).

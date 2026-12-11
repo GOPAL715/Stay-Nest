@@ -24,6 +24,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -119,5 +121,20 @@ class PlatformConfigServiceImplTest {
                 platformConfigService.updateConfig("missing",
                         UpdatePlatformConfigRequest.builder().configValue("1").build(),
                         UUID.randomUUID()));
+    }
+
+    @Test
+    void updateConfig_adminNotFound_throwsResourceNotFoundException() {
+        PlatformConfig config = PlatformConfig.builder().configKey("service_fee_percent").configValue("10").build();
+        given(platformConfigRepository.findByConfigKey("service_fee_percent")).willReturn(Optional.of(config));
+        given(userRepository.findById(any())).willReturn(Optional.empty());
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class, () ->
+                platformConfigService.updateConfig("service_fee_percent",
+                        UpdatePlatformConfigRequest.builder().configValue("12").build(),
+                        UUID.randomUUID()));
+        assertThat(ex.getMessage()).contains("Admin not found");
+        assertThat(config.getConfigValue()).isEqualTo("10");
+        verify(platformConfigRepository, never()).save(any());
     }
 }

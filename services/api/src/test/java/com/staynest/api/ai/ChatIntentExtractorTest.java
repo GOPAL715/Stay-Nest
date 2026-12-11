@@ -67,4 +67,29 @@ class ChatIntentExtractorTest {
         assertThat(intent.guests()).isNull();
         assertThat(intent.maxPricePaise()).isNull();
     }
+
+    @Test
+    void nullAndBlankTextYieldEmptyIntent() {
+        assertThat(extractor.extract(null, List.of("Goa")).hasCriteria()).isFalse();
+        assertThat(extractor.extract("   ", List.of("Goa")).hasCriteria()).isFalse();
+    }
+
+    @Test
+    void commaOnlyBudgetIsIgnoredNotAnError() {
+        // "under ₹," matches the budget pattern with a comma-only capture:
+        // stripping commas leaves "", which fails to parse — the extractor
+        // must swallow that (NumberFormatException branch) and return no
+        // budget rather than blowing up the chat request. Guests still parse.
+        ChatIntent intent = extractor.extract("villa under \u20B9, for 2 guests", List.of("Goa"));
+
+        assertThat(intent.maxPricePaise()).isNull();
+        assertThat(intent.guests()).isEqualTo(2);
+    }
+
+    @Test
+    void describeSingularGuestAndEmptyIntent() {
+        assertThat(new ChatIntent(null, 1, null, null).describe()).isEqualTo("for 1 guest");
+        assertThat(new ChatIntent(null, null, null, null).describe()).isEqualTo("stays");
+        assertThat(new ChatIntent(null, null, null, null).hasCriteria()).isFalse();
+    }
 }

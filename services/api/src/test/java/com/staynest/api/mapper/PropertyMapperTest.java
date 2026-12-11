@@ -162,7 +162,28 @@ class PropertyMapperTest {
     @Test
     void nullInputsMapToNull() {
         assertThat(mapper.toPropertyResponse(null)).isNull();
+        assertThat(mapper.toPropertySummaryResponse(null)).isNull();
         assertThat(mapper.toAmenityResponse(null)).isNull();
+        assertThat(mapper.toPropertyPhotoResponse(null)).isNull();
+        assertThat(mapper.toPropertyAvailabilityResponse(null)).isNull();
         assertThat(mapper.toHostSummary(null)).isNull();
+    }
+
+    @Test
+    void propertyWithoutHostMapsWithNullHostFields() {
+        // Builder-created property with no host/photos/amenities assigned:
+        // generated null-checks must yield nulls instead of NPEs.
+        Property bare = Property.builder().title("Hostless").city("Goa").status(PropertyStatus.ACTIVE).build();
+        bare.setId(UUID.randomUUID());
+
+        var summary = mapper.toPropertySummaryResponse(bare);
+        assertThat(summary.getHostFirstName()).isNull();
+        assertThat(summary.getHostLastName()).isNull();
+        assertThat(summary.getCoverPhotoUrl()).isNull();
+
+        var detail = mapper.toPropertyResponse(bare);
+        assertThat(detail.getHost()).isNull();
+        assertThat(detail.getPhotos()).isNull();
+        assertThat(detail.getAmenities()).isNull();
     }
 }

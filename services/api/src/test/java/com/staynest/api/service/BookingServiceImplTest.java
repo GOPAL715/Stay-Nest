@@ -979,4 +979,69 @@ class BookingServiceImplTest {
         assertThrows(AccessDeniedException.class,
                 () -> bookingService.getBookingById(bookingId, UUID.randomUUID()));
     }
+
+    @Test
+    void cancelBooking_deletesOnlyBookedBlocks() {
+        UUID bookingId = UUID.randomUUID();
+        UUID guestId = UUID.randomUUID();
+        User guestUser = guest();
+        guestUser.setId(guestId);
+        User hostUser = host();
+        hostUser.setId(UUID.randomUUID());
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.FLEXIBLE);
+        prop.setId(UUID.randomUUID());
+        Booking booking = pendingBooking(prop, guestUser, hostUser);
+        booking.setId(bookingId);
+        var bookedBlock = PropertyAvailability.builder()
+                .property(prop).reason(AvailabilityBlockReason.BOOKED).build();
+        var hostBlock = PropertyAvailability.builder()
+                .property(prop).reason(AvailabilityBlockReason.BLOCKED).build();
+        var expected = bookingResponseWith(BookingStatus.CANCELLED);
+
+        given(bookingRepository.findById(bookingId)).willReturn(Optional.of(booking));
+        given(userRepository.findById(guestId)).willReturn(Optional.of(guestUser));
+        given(availabilityRepository.findOverlapping(any(), any(), any()))
+                .willReturn(List.of(bookedBlock, hostBlock));
+        given(bookingRepository.save(booking)).willReturn(booking);
+        given(bookingMapper.toBookingResponse(booking)).willReturn(expected);
+
+        bookingService.cancelBooking(bookingId, guestId, "changed plans");
+
+        verify(availabilityRepository).delete(bookedBlock);
+        verify(availabilityRepository, never()).delete(hostBlock);
+    }
+
+    @Test
+    void createBooking_selfCausedSqlExceptionIsNotMisreadAsExclusion() {
+        UUID guestId = UUID.randomUUID();
+        UUID propertyId = UUID.randomUUID();
+        User guestUser = guest();
+        User hostUser = host();
+        Property prop = property(hostUser, BookingMode.REQUEST_TO_BOOK, CancellationPolicy.FLEXIBLE);
+        CreateBookingRequest request = createRequest(propertyId, 4);
+        Booking booking = pendingBooking(prop, guestUser, hostUser);
+
+        given(propertyRepository.findById(propertyId)).willReturn(Optional.of(prop));
+        given(userRepository.findById(guestId)).willReturn(Optional.of(guestUser));
+        given(bookingRepository.existsConflictingBooking(any(), anyList(), any(), any())).willReturn(false);
+        given(availabilityRepository.findOverlapping(any(), any(), any())).willReturn(Collections.emptyList());
+        given(priceCalculationService.calculate(any(), any(), any())).willReturn(standardPricing());
+        given(bookingFactory.createBooking(any(), any(), any(), any(), any())).willReturn(booking);
+
+        // A cause chain that loops to itself must terminate the SQLSTATE walk
+        // (not hang) and, not being 23P01, preserve the original exception.
+        java.sql.SQLException selfCaused = new java.sql.SQLException("weird driver", "23000") {
+            @Override
+            public Throwable getCause() {
+                return this;
+            }
+        };
+        var violation = new org.springframework.dao.DataIntegrityViolationException("weird", selfCaused);
+        given(bookingRepository.saveAndFlush(booking)).willThrow(violation);
+
+        org.springframework.dao.DataIntegrityViolationException thrown =
+                assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                        () -> bookingService.createBooking(request, guestId));
+        assertThat(thrown).isSameAs(violation);
+    }
 }

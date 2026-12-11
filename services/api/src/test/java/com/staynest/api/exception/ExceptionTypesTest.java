@@ -43,6 +43,15 @@ class ExceptionTypesTest {
     }
 
     @Test
+    void applicationExceptionTwoArgConstructorDerivesErrorCode() {
+        var ex = new ApplicationException("plain failure", org.springframework.http.HttpStatus.BAD_REQUEST);
+
+        assertThat(ex.getMessage()).isEqualTo("plain failure");
+        assertThat(ex.getStatus()).isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+        assertThat(ex.getErrorCode()).isEqualTo("BAD_REQUEST");
+    }
+
+    @Test
     void rateLimitExceededCarriesRetryAfter() {
         var ex = new RateLimitExceededException("slow down", 42L);
 

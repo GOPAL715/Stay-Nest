@@ -242,12 +242,12 @@
             <!-- JaCoCo coverage: report on every build (target/site/jacoco),
                  gate enforced in the verify phase. The gate started at
                  0.55 against a measured 59.9% baseline and rose stepwise
-                 as the 2026-12-10 test campaigns landed; it now sits at
-                 0.97 against a measured 98.6% line / 88.2% branch
-                 (570 tests). The remaining missed lines are mostly
-                 defensive catch blocks (SHA/HMAC failures that cannot fire
-                 with a conforming JDK), generated-mapper null branches,
-                 and Razorpay Utils exception paths. See tasks.md T140. -->
+                 as the 2026-12-10/11 test campaigns landed; it now sits
+                 at 0.99 against a measured 99.8% line / 92.5% branch
+                 (613 tests). The only remaining missed lines are
+                 defensive catch blocks (SHA/HMAC failures that cannot
+                 fire with a conforming JDK) and a few partial-instruction
+                 lines in SecurityConfig/PaymentServiceImpl. See T140. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -279,7 +279,7 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>0.97</minimum>
+                                            <minimum>0.99</minimum>
                                         </limit>
                                     </limits>
                                 </rule>

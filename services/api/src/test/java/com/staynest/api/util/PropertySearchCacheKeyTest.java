@@ -56,6 +56,16 @@ class PropertySearchCacheKeyTest {
     }
 
     @Test
+    void blankSortByAlsoUsesServiceDefaultNewest() {
+        String withBlankSort = PropertySearchCacheKey.search(
+                PropertySearchRequest.builder().sortBy("   ").build(), PageRequest.of(0, 10));
+        String withNewestSort = PropertySearchCacheKey.search(
+                PropertySearchRequest.builder().sortBy("newest").build(), PageRequest.of(0, 10));
+
+        assertThat(withBlankSort).isEqualTo(withNewestSort);
+    }
+
+    @Test
     void missingSortByUsesServiceDefaultNewest() {
         String withNullSort = PropertySearchCacheKey.search(
                 PropertySearchRequest.builder().build(), PageRequest.of(0, 10));

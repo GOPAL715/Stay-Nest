@@ -61,6 +61,19 @@ class RefreshTokenCookieServiceTest {
     }
 
     @Test
+    void laxWithoutConfiguredSecureLeavesCookieNonSecure() {
+        // The force-Secure rule applies only to SameSite=None (and host-prefix
+        // mode); an explicit Lax + secure=false stays non-Secure (local http).
+        var service = new RefreshTokenCookieService("Lax", false, 1000L);
+        var response = new MockHttpServletResponse();
+
+        service.write(response, "raw");
+
+        String header = response.getHeader("Set-Cookie");
+        assertThat(header).isNotNull().doesNotContain("Secure");
+    }
+
+    @Test
     void clearExpiresCookie() {
         var service = new RefreshTokenCookieService("Lax", true, 1000L);
         var response = new MockHttpServletResponse();

@@ -208,4 +208,75 @@ class AiChatServiceImplTest {
         assertThat(response.getProvider()).isEqualTo("demo");
         assertThat(response.getReply()).contains("city");
     }
+
+    // ── Additional branches (2026-12-10) ─────────────────────────────────────
+
+    @Test
+    void emptyMessageListRejected() {
+        var empty = AiChatRequest.builder().messages(List.of()).build();
+        assertThatThrownBy(() -> service.chat(userId, empty))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("At least one message");
+    }
+
+    @Test
+    void lastMessageMustBeFromUser() {
+        var assistantLast = AiChatRequest.builder().messages(List.of(
+                AiChatMessageRequest.builder().role("user").content("villa in Goa").build(),
+                AiChatMessageRequest.builder().role("assistant").content("Sure!").build())).build();
+
+        assertThatThrownBy(() -> service.chat(userId, assistantLast))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("last message must be from the user");
+    }
+
+    @Test
+    void noMatchesFallsBackToPopularAlternatives() {
+        when(rateLimitService.chatKey(userId.toString())).thenReturn("rl:ai-chat:" + userId);
+        when(rateLimitService.tryAcquire("rl:ai-chat:" + userId, 20, 60L)).thenReturn(true);
+        when(propertyRepository.findDistinctCitiesByStatus(PropertyStatus.ACTIVE)).thenReturn(List.of("Goa"));
+        // First (criteria) search: nothing. Second (unconstrained): a villa.
+        when(propertyService.searchProperties(any(PropertySearchRequest.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()), new PageImpl<>(List.of(goaVilla())));
+
+        AiChatResponse response = service.chat(userId, request("villa in Goa for 4 guests"));
+
+        assertThat(response.getSuggestions()).isEmpty();
+        assertThat(response.getReply()).contains("Widening the search").contains("Sunny Beach Villa");
+        verify(propertyService, org.mockito.Mockito.times(2)).searchProperties(any(), any());
+    }
+
+    @Test
+    void unknownConfiguredProviderFallsBackToDemo() {
+        ReflectionTestUtils.setField(service, "configuredProvider", "bogus-provider");
+        when(rateLimitService.chatKey(userId.toString())).thenReturn("rl:ai-chat:" + userId);
+        when(rateLimitService.tryAcquire("rl:ai-chat:" + userId, 20, 60L)).thenReturn(true);
+        when(propertyRepository.findDistinctCitiesByStatus(PropertyStatus.ACTIVE)).thenReturn(List.of("Goa"));
+
+        AiChatResponse response = service.chat(userId, request("hello"));
+
+        assertThat(response.getProvider()).isEqualTo("demo");
+        assertThat(response.isDemoMode()).isTrue();
+    }
+
+    @Test
+    void budgetSearchSortsByPriceAscAndNullTypeMapsToNull() {
+        when(rateLimitService.chatKey(userId.toString())).thenReturn("rl:ai-chat:" + userId);
+        when(rateLimitService.tryAcquire("rl:ai-chat:" + userId, 20, 60L)).thenReturn(true);
+        when(propertyRepository.findDistinctCitiesByStatus(PropertyStatus.ACTIVE)).thenReturn(List.of("Goa"));
+        var untyped = PropertySummaryResponse.builder()
+                .id(UUID.randomUUID()).title("Mystery Stay").city("Goa")
+                .basePricePerNight(100_000L).maxGuests(2).build();
+        when(propertyService.searchProperties(any(PropertySearchRequest.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(untyped)));
+
+        AiChatResponse response = service.chat(userId, request("stay in Goa under \u20B95,000"));
+
+        ArgumentCaptor<PropertySearchRequest> captor = ArgumentCaptor.forClass(PropertySearchRequest.class);
+        verify(propertyService).searchProperties(captor.capture(), any(Pageable.class));
+        assertThat(captor.getValue().getSortBy()).isEqualTo("price_asc");
+        assertThat(response.getSuggestions()).hasSize(1);
+        assertThat(response.getSuggestions().get(0).getPropertyType()).isNull();
+        assertThat(response.getSuggestions().get(0).getTitle()).isEqualTo("Mystery Stay");
+    }
 }

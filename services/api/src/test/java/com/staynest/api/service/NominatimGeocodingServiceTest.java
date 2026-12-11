@@ -142,6 +142,39 @@ class NominatimGeocodingServiceTest {
     }
 
     @Test
+    void blankCountryOmitsCountryCodesParam() {
+        // Raw record (bypassing GeocodeAddress.of trimming): blank country is
+        // non-null so the address is "complete", and resolveCountryCode must
+        // return null rather than a bogus code.
+        GeocodeAddress blankCountry = new GeocodeAddress("1 Beach Rd", null, "Goa", "GA", "   ", "403001");
+        server.expect(requestTo(containsString("/search")))
+                .andExpect(new org.springframework.test.web.client.RequestMatcher() {
+                    @Override
+                    public void match(org.springframework.http.client.ClientHttpRequest request) {
+                        assertThat(request.getURI().toString()).doesNotContain("countrycodes");
+                    }
+                })
+                .andRespond(withSuccess(
+                        "[{\"lat\":\"15.4909\",\"lon\":\"73.8278\",\"display_name\":\"Goa\"}]",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(service.geocode(blankCountry)).isPresent();
+        server.verify();
+    }
+
+    @Test
+    void geocodeAddressOfTrimsBlankFieldsToNull() {
+        GeocodeAddress address = GeocodeAddress.of("  ", "  Apt 4 ", " Goa ", null, "India", " ");
+
+        assertThat(address.addressLine1()).isNull();
+        assertThat(address.addressLine2()).isEqualTo("Apt 4");
+        assertThat(address.city()).isEqualTo("Goa");
+        assertThat(address.state()).isNull();
+        assertThat(address.postalCode()).isNull();
+        assertThat(address.isComplete()).isFalse();
+    }
+
+    @Test
     void unknownCountryOmitsCountryCodesParam() {
         GeocodeAddress french = GeocodeAddress.of("1 Rue de Rivoli", null, "Paris", "IDF", "France", "75001");
         server.expect(requestTo(containsString("/search?q=1%20Rue%20de%20Rivoli")))

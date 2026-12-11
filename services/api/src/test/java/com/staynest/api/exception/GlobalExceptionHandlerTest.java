@@ -138,6 +138,18 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void unknownExceptionWithCauseStillMapsToGeneric500() {
+        var ex = new IllegalStateException("wrapped failure", new IllegalArgumentException("root cause detail"));
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleGeneral(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody().getMessage())
+                .isEqualTo("An unexpected error occurred. Please try again later.");
+        assertThat(response.getBody().getMessage()).doesNotContain("root cause detail");
+    }
+
+    @Test
     void unknownExceptionMapsTo500WithoutLeakingDetails() {
         ResponseEntity<ApiResponse<Void>> response =
                 handler.handleGeneral(new IllegalStateException("db password=hunter2"), request);

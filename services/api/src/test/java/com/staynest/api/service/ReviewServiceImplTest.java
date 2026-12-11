@@ -265,4 +265,16 @@ class ReviewServiceImplTest {
         assertThrows(ResourceNotFoundException.class,
                 () -> reviewService.getReviewById(UUID.randomUUID()));
     }
+
+    @Test
+    void getReviewById_foundReturnsMappedReview() {
+        Review review = savedReview(guest, host, ReviewerType.GUEST);
+        when(reviewRepository.findById(review.getId())).thenReturn(Optional.of(review));
+
+        var response = reviewService.getReviewById(review.getId());
+
+        assertThat(response.getId()).isEqualTo(review.getId());
+        assertThat(response.getReviewerName()).isEqualTo("Gita Guest");
+        assertThat(response.getBookingId()).isEqualTo(completedBooking.getId());
+    }
 }

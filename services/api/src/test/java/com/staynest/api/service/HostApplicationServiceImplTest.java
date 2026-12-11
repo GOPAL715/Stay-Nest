@@ -222,4 +222,16 @@ class HostApplicationServiceImplTest {
 
         assertThat(service.listApplications(pageable).getContent()).hasSize(1);
     }
+
+    @Test
+    void getApplicationById_foundReturnsMapped() {
+        HostApplication app = pendingApplication();
+        when(hostApplicationRepository.findById(app.getId())).thenReturn(Optional.of(app));
+
+        var response = service.getApplicationById(app.getId());
+
+        assertThat(response.getId()).isEqualTo(app.getId());
+        assertThat(response.getStatus()).isEqualTo(HostApplicationStatus.PENDING);
+        assertThat(response.getMotivation()).isEqualTo("I have a spare room");
+    }
 }
