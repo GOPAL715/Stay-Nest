@@ -103,7 +103,10 @@ public class RazorpayPaymentGateway implements PaymentGateway {
             // The SDK RETURNS false on mismatch (it does not only throw) —
             // the boolean must be propagated, not discarded.
             return Utils.verifyPaymentSignature(attributes, keySecret);
-        } catch (RazorpayException e) {
+        } catch (Exception e) {
+            // RazorpayException for provider-side failures, but malformed
+            // attributes (e.g. a missing signature key) surface as
+            // org.json.JSONException — also a plain "not verified".
             log.warn("Checkout signature verification failed [orderId={}]", orderId);
             return false;
         }
@@ -120,7 +123,9 @@ public class RazorpayPaymentGateway implements PaymentGateway {
         try {
             // As above: propagate the SDK's boolean verdict.
             return Utils.verifyWebhookSignature(rawBody, signature, webhookSecret);
-        } catch (RazorpayException e) {
+        } catch (Exception e) {
+            // See verifyCheckoutSignature: malformed input must read as
+            // "not verified", never escape as an exception.
             log.warn("Webhook signature verification failed");
             return false;
         }

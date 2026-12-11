@@ -95,6 +95,16 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
+    void malformedSignatureFormatsAreRejectedNotThrown() {
+        // Non-hex garbage signatures must come back false (whether the SDK
+        // returns false or throws and the gateway converts), never propagate.
+        assertThat(gateway().verifyCheckoutSignature("order_1", "pay_1", "zz-not-hex!!")).isFalse();
+        assertThat(gateway().verifyWebhookSignature("{\"a\":1}", "zz-not-hex!!")).isFalse();
+        assertThat(gateway().verifyCheckoutSignature("order_1", "pay_1", null)).isFalse();
+        assertThat(gateway().verifyWebhookSignature("{\"a\":1}", null)).isFalse();
+    }
+
+    @Test
     void webhookSignedWithKeySecretDoesNotVerify() throws Exception {
         // The exact confusion the dedicated webhook secret exists to
         // prevent: a body signed with the API key secret must fail.
