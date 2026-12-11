@@ -8,8 +8,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Redis-backed rate limiter for the non-dev profiles.
@@ -30,9 +28,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class RedisRateLimitService implements RateLimitService {
 
     private final StringRedisTemplate redis;
-    private final ConcurrentHashMap<String, Window> fallback = new ConcurrentHashMap<>();
-
-    private record Window(AtomicInteger count, long expiresAtMillis) {}
 
     public RedisRateLimitService(StringRedisTemplate redis) {
         this.redis = redis;
