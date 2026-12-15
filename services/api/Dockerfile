@@ -10,12 +10,18 @@ COPY src ./src
 RUN mvn clean package -Dmaven.test.skip=true -q
 
 # ===== Run Stage =====
-FROM eclipse-temurin:25-jre-alpine
+# glibc (Ubuntu) runtime instead of Alpine/musl: musl's resolver stalls for
+# minutes on "@LocalHost()" lookups inside Render's network namespace, which
+# hung Tomcat startup after the datasource connected (deploys timed out with
+# the app stuck right after Spring MVC initialization).
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 
-RUN addgroup -S staynest && adduser -S staynest -G staynest
-
-RUN apk add --no-cache wget
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends wget \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd -r staynest \
+ && useradd -r -g staynest staynest
 
 COPY --from=builder /app/target/api-1.0.0.jar app.jar
 
@@ -31,4 +37,5 @@ ENTRYPOINT ["java", \
   "-XX:+UseContainerSupport", \
   "-XX:MaxRAMPercentage=75.0", \
   "-Djava.security.egd=file:/dev/./urandom", \
+  "-Djava.net.preferIPv4Stack=true", \
   "-jar", "app.jar"]
