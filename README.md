@@ -1,524 +1,480 @@
 # StayNest
 
-An Airbnb-style property rental platform built as a full-stack monorepo. StayNest ships two React 19 frontends — a customer-facing web app and an admin/host portal — powered by a single Spring Boot 4.2 REST API backed by PostgreSQL.
+**Find a place to stay, book it, or rent out your own home — all in one website.**
+
+StayNest works like Airbnb. Guests search homes, pick their dates, and book.
+Hosts list their property and approve bookings. Admins check every new
+listing before it goes live, so guests only see approved homes.
+
+This README is written for **everyone** — you do not need to be a programmer
+to run or use StayNest. The first sections are step-by-step instructions in
+plain language. Technical details are collected at the end, under
+[For developers](#9-for-developers-optional).
 
 ---
 
-## Tech Stack
+## Contents
 
-| Layer | Technology |
+1. [What you get](#1-what-you-get)
+2. [What you need before you start](#2-what-you-need-before-you-start)
+3. [Run StayNest on your computer (easiest way)](#3-run-staynest-on-your-computer-easiest-way)
+4. [Open the websites](#4-open-the-websites)
+5. [How to use StayNest](#5-how-to-use-staynest)
+6. [The settings file (.env) explained](#6-the-settings-file-env-explained)
+7. [If something goes wrong](#7-if-something-goes-wrong)
+8. [Project map](#8-project-map)
+9. [For developers (optional)](#9-for-developers-optional)
+
+---
+
+## 1. What you get
+
+StayNest is three programs working together:
+
+| Part | What it does | Address on your computer |
+|---|---|---|
+| **Customer website** | The website guests use to search, book, and manage trips | <http://localhost:5173> |
+| **Admin / Host portal** | The website hosts and admins use to manage homes and bookings | <http://localhost:5174> |
+| **Backend (API)** | The "engine" behind both websites — accounts, search, bookings, payments | <http://localhost:8080> |
+| **Database** | Stores users, homes, bookings, and payments (starts automatically) | — |
+
+**Main features**
+
+- **Guests:** search homes by place, dates, and guests; filter by price,
+  type, and facilities; see photos, a map, and an availability calendar;
+  book in a few clicks (some homes are "Instant Book", others need the
+  host's approval); manage trips, cancel, and leave reviews.
+- **Hosts:** create a listing with a guided 6-step form (basic info,
+  location, facilities, photos, price, availability), save it as a draft,
+  submit it for review, block busy dates on a calendar, and approve or
+  decline booking requests.
+- **Admins:** approve or reject new listings, manage users and bookings,
+  issue refunds, view revenue/payout reports, and adjust platform settings.
+- **Everyone:** secure accounts, password reset, email verification,
+  real-time notifications, and an AI assistant chat that helps guests find
+  a suitable home.
+
+---
+
+## 2. What you need before you start
+
+**Easiest way (recommended):** just install **Docker Desktop** and nothing
+else. Docker starts the database, the backend, and both websites for you.
+
+| You need | Why | Get it |
+|---|---|---|
+| Docker Desktop (latest) | Runs the whole project with one command | Docker's official website |
+| A modern web browser | To open the websites and portal | Chrome / Edge / Firefox / Safari |
+
+**Only if you want to run things by hand** (developers): Java 25,
+Maven 3.9+, Node.js 24, and PostgreSQL. See
+[Run it by hand](#run-it-by-hand-without-the-all-in-one-docker-setup).
+
+---
+
+## 3. Run StayNest on your computer (easiest way)
+
+> **First time?** This takes about 5 minutes of setup, plus a few minutes
+> the first time Docker downloads and builds everything.
+
+### Step 1 — Open Docker
+
+Install and open **Docker Desktop**, then wait until it says it is running.
+
+### Step 2 — Open a terminal in this folder
+
+Open PowerShell (Windows) or Terminal (Mac/Linux) **inside the project
+folder** — the folder that contains this README and `docker-compose.yml`.
+
+### Step 3 — Create your settings file
+
+Copy the example settings file to a new file called `.env`:
+
+```powershell
+Copy-Item .env.example .env        # Windows PowerShell
+```
+```bash
+cp .env.example .env               # Mac / Linux
+```
+
+Then open `.env` in any text editor and change **at least these two lines**
+(for your first local try):
+
+| Line in `.env` | Change it to |
 |---|---|
-| **Backend Language** | Java 25 |
-| **Backend Framework** | Spring Boot 4.2 (Spring Framework 7, Jackson 3) |
-| **ORM** | Spring Data JPA / Hibernate |
-| **Database** | PostgreSQL 18 (Docker) |
-| **Cache & Rate Limiting** | Redis 8 (search/detail/amenities cache + auth/AI rate limits); in-memory fallback in `dev`, no-op in `test` |
-| **Schema Migrations** | Liquibase (`.sql` changelogs) |
-| **Object Mapping** | MapStruct 1.6+ |
-| **Security** | Spring Security 7 + JJWT (JWT + Refresh Tokens) |
-| **API Documentation** | SpringDoc OpenAPI 3.2 (Swagger UI) |
-| **Testing** | JUnit 5 + Mockito (backend), Vitest (frontends) |
-| **Build Tool** | Maven |
-| **Containerisation** | Docker + Docker Compose |
-| **Frontend Framework** | React 19.3 |
-| **Routing** | TanStack Router |
-| **Server State** | TanStack Query |
-| **Forms** | React Hook Form + Zod 4 |
-| **Styling** | Tailwind CSS 4 (CSS-first `@theme` config) |
-| **HTTP Client** | Native Fetch API with JWT interceptor |
-| **Map** | Leaflet + React-Leaflet (customer app) |
-| **Payments (bonus)** | Razorpay (test mode) |
+| `POSTGRES_PASSWORD=your_strong_db_password_here` | Any strong password only you know |
+| `JWT_SECRET=your_256_bit_hex_secret_here` | A long random secret (64 characters of random letters/numbers works locally; on Mac/Linux, `openssl rand -hex 32` generates one) |
 
----
+Two more settings that make the **first local try** much easier — change
+them now, and only turn them back on when you put StayNest online for real:
 
-## Monorepo Structure
+| Line in `.env` | Set to | Why |
+|---|---|---|
+| `EMAIL_VERIFICATION_REQUIRED` | `false` | Lets you register and log in instantly, without a mail server |
+| `VITE_EMAIL_VERIFICATION_REQUIRED` | `false` | Same setting, for the Docker-built customer website |
+| `AI_PROVIDER` | `demo` | The built-in assistant works right away — no download, no key |
+
+Want an admin account on first start? Also uncomment these two lines in
+`.env` and set your own values (keep them private):
 
 ```
-staynest/
-├── apps/
-│   ├── customer/          # React 19 customer web app (search, book, trips)
-│   │   ├── src/
-│   │   ├── package.json
-│   │   └── vite.config.ts
-│   └── admin/             # React 19 admin / host portal
-│       ├── src/
-│       ├── package.json
-│       └── vite.config.ts
-├── services/
-│   └── api/               # Spring Boot 4.2 REST API
-│       ├── src/
-│       ├── pom.xml
-│       └── Dockerfile
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
-└── README.md
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=your_own_password_here
 ```
 
----
+> **Important:** `.env` holds your private passwords and secrets. Never
+> share it or upload it anywhere. It is already set to stay off GitHub.
 
-## Prerequisites
+`PAYMENTS_DEMO_MODE=true` is already the default, so checkout works in
+demo mode — you do **not** need real payment keys to try bookings.
 
-| Tool | Version |
-|---|---|
-| Java | 25 |
-| Maven | 3.9+ |
-| Node.js | 24 LTS (22.12+ also satisfies Vite 8 / Vitest 5 engines) |
-| Docker | latest |
-| Docker Compose | v2+ |
-
----
-
-## Quick Start (Full Stack)
-
-The fastest way to get everything running is with Docker Compose. This starts PostgreSQL and the Spring Boot API together, applies all Liquibase migrations, and exposes the API on port 8080.
-
-1. Copy the environment file and fill in your values:
+### Step 4 — Start everything
 
 ```bash
-cp .env.example .env
+docker compose --profile web up --build
 ```
 
-2. Start the full stack:
+This builds and starts the database, the backend, the customer website,
+and the admin portal. The first run can take a few minutes.
+
+### Step 5 — Optional extras
+
+- **Test emails on your computer:** `docker compose --profile mail up -d`
+  opens a fake inbox at <http://localhost:8025>
+- **Local AI assistant model:** `docker compose --profile ai up -d`, then
+  once: `docker compose exec ollama ollama pull llama3.2:3b`
+  (or simply leave `AI_PROVIDER=demo` — see Step 3)
+
+### To stop StayNest
+
+Press `Ctrl+C` in the terminal, then run:
 
 ```bash
-docker-compose up --build
+docker compose --profile web down
 ```
 
-The API will be available at `http://localhost:8080`. Swagger UI is at `http://localhost:8080/api/v1/docs`.
-
-> The frontends can also run containerised (nginx serving the production build) under the `web` profile:
->
-> ```bash
-> docker-compose --profile web up -d --build
-> ```
->
-> Customer at `http://localhost:5173`, admin at `http://localhost:5174`. The `VITE_*` build args are browser-side URLs — override `VITE_API_BASE_URL` if the API is not published on the host's port 8080. Or run the frontends with `npm run dev` as below.
+Your data is kept for next time. (Avoid `docker compose down -v` unless you
+really want to delete all data and start from an empty database.)
 
 ---
 
-## Manual Dev Setup
+## Run it by hand (without the all-in-one Docker setup)
 
-### Backend
+Developers can also run each part separately. You need Java 25, Maven,
+Node.js 24, and a PostgreSQL database (the quickest way to get the database
+alone is `docker compose up -d postgres redis`).
+
+**Backend** — terminal 1:
 
 ```bash
 cd services/api
 mvn spring-boot:run
 ```
 
-The API starts on port `8080`. Make sure PostgreSQL is running and your `.env` variables are set (or exported in your shell).
-
-### Customer Frontend
+**Customer website** — terminal 2:
 
 ```bash
 cd apps/customer
+Copy-Item .env.example .env   # Windows; on Mac/Linux: cp .env.example .env
 npm install
 npm run dev
 ```
 
-Runs at `http://localhost:5173`.
-
-### Admin Frontend
+**Admin portal** — terminal 3:
 
 ```bash
 cd apps/admin
+Copy-Item .env.example .env   # Windows; on Mac/Linux: cp .env.example .env
 npm install
 npm run dev
 ```
 
-Runs at `http://localhost:5174`.
+The example frontend settings already point at `http://localhost:8080`, so
+a fresh copy works as-is. The backend needs the root `.env` values (or the
+same variables set in your terminal) — see Step 3 above.
 
 ---
 
-## Frontend Quality Commands
+## 4. Open the websites
 
-Both frontends are standalone npm apps — run these from the app directory.
-
-| Command | Purpose |
+| What | Open this address |
 |---|---|
-| `npm run lint` | ESLint (flat config) over all TS/TSX sources |
-| `npm test` | Vitest in **watch** mode for local development |
-| `npm run test:run` | Vitest single run — use in CI |
-| `npm run test:coverage` | Single run with a V8 coverage report (`coverage/`) |
-| `npm run build` | `tsc -b` type-check, then production bundle |
-
-```bash
-# Customer — apps/customer
-cd apps/customer
-npm run lint
-npm run test:run
-npm run build
-
-# Admin — apps/admin
-cd apps/admin
-npm run lint
-npm run test:run
-npm run build
-```
-
-### Tests
-
-- Test files are **co-located with the source** they cover, named `*.test.ts` / `*.test.tsx`
-  (e.g. `src/utils/format.ts` → `src/utils/format.test.ts`).
-- Because they live under `src`, `npm run build` type-checks them via `tsc -b`. A test with a
-  type error therefore fails the build. They are not bundled — nothing imports them.
-- Shared setup lives in `src/test/setup.ts` (jest-dom matchers + `cleanup` after each test).
-- **No backend is required.** API calls are stubbed at the module boundary with `vi.mock`, and
-  `fetch` is stubbed per-test with `vi.stubGlobal`. There is no global app-level mocking.
-- Leaflet is never loaded in tests: components that use it are stubbed at the component boundary.
-- Coverage is a **baseline report, not a gate** — no thresholds are enforced, so the build
-  cannot fail because of a percentage.
-
-### Lint
-
-- Configured via `eslint.config.js` (flat config) in each app.
-- `typescript-eslint` **recommended** preset, deliberately *not* type-aware — type checking is
-  already done by `tsc -b` during the build.
-- React Hooks rules are enabled in classic mode; the React-Compiler preset is intentionally off
-  (the project does not use React Compiler).
-- `react-refresh/only-export-components` applies to `src/components/**` only.
-- `reportUnusedDisableDirectives` is `error`, so a stale `eslint-disable` comment fails the lint.
-- Underscore-prefixed unused bindings are allowed (`^_`), matching the rest-destructuring style
-  already used in the source.
+| Customer website (guests) | <http://localhost:5173> |
+| Admin / Host portal | <http://localhost:5174> |
+| Backend health check (should say `"status":"UP"`) | <http://localhost:8080/actuator/health> |
+| API documentation (Swagger) | <http://localhost:8080/swagger-ui.html> |
+| Test inbox (only with the `mail` extra) | <http://localhost:8025> |
 
 ---
 
-## Session Security
+## 5. How to use StayNest
 
-Access and refresh tokens are handled differently on purpose:
+There are three kinds of users. Nobody can sign up as an admin — the first
+admin account comes from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`.
 
-| Credential | Storage | Lifetime |
+| User | Where | What they do |
 |---|---|---|
-| Access token (JWT) | JavaScript **memory only** — never `localStorage` | 15 min |
-| Refresh token | **HttpOnly cookie** — never readable by JavaScript | 7 days |
+| **Guest** | Customer website | Searches and books homes, manages trips, writes reviews |
+| **Host** | Admin / Host portal | Lists a home, manages its calendar, approves bookings |
+| **Admin** | Admin / Host portal | Approves listings, manages users/bookings, refunds, settings |
 
-```
-login
-  └─ POST /api/v1/auth/login
-       └─ Set-Cookie: staynest_refresh=…; HttpOnly; Secure; SameSite=None; Path=/api/v1/auth
-       └─ body: { accessToken, user }        ← NO refreshToken field exists
+### As a guest: search and book a home
 
-page load / 401
-  └─ GET  /api/v1/auth/csrf                 (issues the XSRF-TOKEN cookie)
-  └─ POST /api/v1/auth/refresh  (cookies attached automatically)
-       └─ rotates: old token revoked, new token issued, cookie replaced
-       └─ if an already-rotated token is replayed → REUSE DETECTED
-            → the whole rotation family is revoked, user must sign in again
+1. Create an account on the customer website (if you set
+   `EMAIL_VERIFICATION_REQUIRED=false`, you can log in right away).
+2. On the home page, enter a place, check-in/check-out dates, and how many
+   guests, then click **Search**.
+3. Narrow the results with filters — price range, facilities, property type.
+4. Click a home to see its photos, description, facilities, host info,
+   availability calendar, and map.
+5. Pick your dates and click **Reserve**. You will see the full price
+   breakdown before confirming (nightly rate × nights + fees + taxes).
+6. Confirm:
+   - **Instant Book** homes confirm immediately.
+   - **Request to Book** homes stay "pending" until the host accepts.
+7. Pay in the demo checkout, then find your booking under **My Trips**.
+   You can cancel there too, and review the home after your stay.
 
-logout
-  └─ POST /api/v1/auth/logout  → session revoked + cookie expired
-```
+Tip: use the floating **AI Assistant** chat on any page — tell it your
+city, budget, or guest count and it suggests real, bookable homes.
 
-The refresh token appears in **no** JSON body — login, refresh, register, logout
-or error responses. `AuthResponse` has no refresh-token field at all; the raw
-value is carried in a separate `AuthSession` holder that is never serialized, so
-the leak is structurally impossible rather than merely absent today.
+### As a host: list your home
 
-Refresh tokens are stored server-side as a **keyed HMAC-SHA-256 hash** only
-(`refresh_tokens.token_hash`); the raw value is never written to the database
-or logged. A stolen database cannot be used to recover a usable token.
+1. Log in to the Admin / Host portal and open **My Listings**.
+2. Click **Create New Listing** and complete the 6 steps: Basic Info →
+   Location → Amenities → Photos → Pricing → Availability.
+3. You can **Save as Draft** at any point and finish later.
+4. When ready, click **Submit for Review**. An admin checks your listing.
+5. You get an email when it is approved, or when changes are requested.
+6. Once approved, guests can find and book it. Manage bookings, earnings,
+   and blocked dates from the portal's calendar page.
 
-`SameSite=None` is required because the frontends are served from a different
-origin to the API. Browsers only accept `SameSite=None` together with
-`Secure`, so `Secure` is forced on whenever `None` is used. For a single-host
-deployment set `REFRESH_COOKIE_SAME_SITE=Lax` for a tighter posture.
+### As an admin: approve a listing
 
-### CSRF
-
-`HttpOnly` does **not** prevent CSRF — the browser still attaches the refresh
-cookie to a cross-site request — so `/auth/refresh` and `/auth/logout` use the
-**double-submit** pattern:
-
-| Piece | Value |
-|---|---|
-| Cookie | `XSRF-TOKEN` (deliberately **not** HttpOnly) |
-| Header | `X-XSRF-TOKEN` |
-| Protected | `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` |
-
-A cross-site attacker can make the browser **send** cookies, but the
-same-origin policy stops it **reading** them, so it cannot set a matching
-header. That asymmetry is the entire protection, and it is why the CSRF cookie
-is readable by JavaScript while the refresh cookie is not. The CSRF token
-authorises nothing on its own.
-
-The two cookies are unrelated values. Conflating them would either expose the
-refresh token to JavaScript or break the comparison.
-
-`GET /api/v1/auth/csrf` exists because Spring Security 6 materialises the CSRF
-cookie lazily, and with protection scoped to refresh/logout no other request
-resolves it — a cold page load would otherwise reach `/auth/refresh` with no
-token. The SPA calls it once at startup. It also returns the token in its JSON
-body (`CsrfResponse`): the cookie belongs to the API origin, so on cross-site
-deployments (Vercel → Render) the frontend origin cannot read it via
-`document.cookie` — the SPA therefore keeps the body token in memory and
-echoes that. The token is not a secret; CORS (configured origins only) is what
-stops an arbitrary origin reading the credentialed bootstrap response.
-
-All other endpoints are authenticated with a bearer JWT, which a browser cannot
-attach automatically, so CSRF protection there would add a header requirement
-across the whole API for no benefit. `X-XSRF-TOKEN` is allow-listed in CORS so
-the preflight succeeds cross-origin.
-
-> **Known limitation (double-submit):** this pattern defends against a
-> cross-site page, not against an attacker who can plant a cookie on the API
-> origin (cookie-tossing from a sibling subdomain). For single-site
-> deployments this is now closable: set `CSRF_COOKIE_HOST_PREFIX=true` (API)
-> and build the SPAs with `VITE_CSRF_COOKIE_NAME=__Host-XSRF-TOKEN`, which
-> renames the cookie to `__Host-XSRF-TOKEN` with `Path=/` + `Secure` — browsers
-> then refuse values planted by any subdomain. It requires one registrable
-> domain over HTTPS (localhost excepted) and must stay **off** on the
-> cross-site Vercel → Render topology. See DEPLOY.md.
-
-**Rate limiting** covers login, register, forgot/reset password, verify-OTP,
-resend-OTP and refresh. Counters are Redis-backed so limits hold across every
-instance; the `dev` profile falls back to an in-memory counter. Limits are
-bounded windows, so a user is never permanently locked out. Exceeding one
-returns `429`.
+1. Log in to the Admin / Host portal as an admin.
+2. Open the **Moderation Queue** (oldest submissions first).
+3. Open a listing and check its details, photos, and pricing.
+4. Choose one action:
+   - **Approve** — the home goes live and becomes searchable.
+   - **Reject** — it returns to the host as a draft, with your reason.
+   - **Request Changes** — the host is notified what to fix.
+5. The same portal also handles users, host applications, bookings,
+   refunds, revenue/payout reports, and platform settings (fees, policies).
 
 ---
 
-## AI Concierge
+## 6. The settings file (.env) explained
 
-The customer app ships a floating **AI Assistant** chat widget (every authenticated page). It posts the conversation to `POST /api/v1/ai/chat`, which:
+`.env` is where passwords and options live. You only *must* change the
+marked lines for a local try; the rest have sensible defaults. The full,
+commented list is in [.env.example](.env.example).
 
-- extracts city / guests / budget / property type from the latest message and runs the **same property search** as the search page — suggestions are always real, bookable listings, rendered by the widget as cards;
-- answers common questions (payments, refunds, cancellation, hosting) from built-in templates;
-- is authenticated and rate-limited per user (20/min by default, Redis-backed like the auth limits).
+**Change before first run**
 
-Two providers, selected by `AI_PROVIDER` (mirroring the payments demo/live split):
-
-| Provider | Behaviour |
+| Setting | Meaning |
 |---|---|
-| `demo` (default) | Deterministic template answers. **No API key, no cost, works offline** — including the free-tier deployment. |
-| `ollama` | A **local Ollama** model — free and private, no key. Easiest path needs **no host install**: `docker compose --profile ai up -d` starts the bundled `ollama/ollama` container (models persist in the `ollama_data` volume), then pull a model once with `docker compose exec ollama ollama pull llama3.2:3b`. The compose defaults already point the API at `http://ollama:11434/v1`. Or install Ollama on the host (`ollama pull llama3.2:3b`, `AI_BASE_URL=http://localhost:11434/v1`). |
-| `openai-compatible` | A hosted LLM (OpenAI, Groq, OpenRouter, …) via `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL`. |
+| `POSTGRES_PASSWORD` | Password for the local database |
+| `JWT_SECRET` | Long random secret used to sign logins — keep it private |
 
-For the two LLM providers the model writes the prose; the structured suggestions still come from search, and any remote failure falls back to demo answers instead of erroring.
+**Good to know for a first local try**
+
+| Setting | Meaning | Local tip |
+|---|---|---|
+| `EMAIL_VERIFICATION_REQUIRED` | Must users verify their email before logging in? | `false` = instant access |
+| `AI_PROVIDER` | Assistant brain: `demo`, `ollama`, or `openai-compatible` | `demo` needs no key or download |
+| `PAYMENTS_DEMO_MODE` | Simulate real payments | Leave `true` until you have real keys |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Creates the first admin account | Optional; keep private |
+
+**Only needed later** (real emails, real payments, hosted AI): the
+`MAIL_*` / `EMAIL_FROM` email settings, `RAZORPAY_*` payment keys
+(including the separate `RAZORPAY_WEBHOOK_SECRET` — failed webhooks are
+rejected if it is missing), and `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL`
+for hosted AI providers.
 
 ---
 
-## Environment Variables
+## 7. If something goes wrong
 
-Copy `.env.example` to `.env` in the project root and fill in every value. The `.env` file is gitignored — never commit it.
+| Problem | Likely cause | Fix |
+|---|---|---|
+| “JWT_SECRET variable is not set” warning | No `.env` file yet | Copy `.env.example` to `.env` (Step 3) and fill in a secret |
+| `docker: command not found` | Docker not installed or not running | Install Docker Desktop, open it, wait until it is running |
+| “Port already in use” (8080, 5173, 5432…) | Another program is using that port | Close that program, or stop it with `docker compose down` in its folder |
+| Website loads but login/search fails | Backend is not running, or the website points at the wrong address | Open <http://localhost:8080/actuator/health> — it should say `UP`. Frontend `.env` must have `VITE_API_BASE_URL=http://localhost:8080`. Restart the website after changing any `.env` |
+| Cannot finish registering (no verification email) | Email verification is on but no mail server is set up | For local use set `EMAIL_VERIFICATION_REQUIRED=false` (and `VITE_EMAIL_VERIFICATION_REQUIRED=false`) and restart. Or start the fake inbox: `docker compose --profile mail up -d`, then open <http://localhost:8025> |
+| Backend fails with a Java version error | Java is not version 25 | This project needs **Java 25**. Run `java -version` and `mvn -v` — both should show 25 (Maven uses `JAVA_HOME` if plain `java` shows something older — set your IDE/terminal to JDK 25) |
+| Changed a website `.env`, nothing happened | Websites read their `.env` only at start/build | Restart the frontend (`npm run dev` again), or rebuild with Docker: `docker compose --profile web up -d --build` |
+| Everything is gone after restarting | Database was deleted | `docker compose down` keeps data; `docker compose down -v` deletes it. Normal `down`/`up` is safe |
 
-| Variable | Description |
+Still stuck? Read the error message bottom-to-top — the last lines usually
+name the exact file, port, or setting that failed.
+
+---
+
+## 8. Project map
+
+```
+Stay-Nest-main/
+├── apps/
+│   ├── customer/        Customer website (React) — search, book, trips
+│   └── admin/           Admin / Host portal (React) — listings, bookings, settings
+├── services/
+│   └── api/             Backend engine (Java / Spring Boot)
+├── docker-compose.yml   One-command startup for everything
+├── .env.example         Settings template — copy it to .env (Step 3)
+├── DEPLOY.md            Putting StayNest online for real people
+├── render.yaml          One-click backend setup for the Render cloud
+└── README.md            You are here
+```
+
+---
+
+## 9. For developers (optional)
+
+<details>
+<summary><b>Tech stack</b></summary>
+
+| Layer | Technology |
 |---|---|
-| `POSTGRES_DB` | PostgreSQL database name |
-| `POSTGRES_USER` | PostgreSQL username |
-| `POSTGRES_PASSWORD` | PostgreSQL password |
-| `JWT_SECRET` | 256-bit hex secret for signing JWTs (generate with `openssl rand -hex 32`) |
-| `JWT_ACCESS_EXPIRY_MS` | Access token TTL in ms (default: `900000` = 15 min) |
-| `JWT_REFRESH_EXPIRY_MS` | Refresh token TTL in ms (default: `604800000` = 7 days) |
-| `MAIL_HOST` | SMTP host (use `localhost` with MailHog for local dev) |
-| `MAIL_PORT` | SMTP port (use `1025` for MailHog, `587` for SendGrid) |
-| `MAIL_USERNAME` | SMTP username / API key |
-| `MAIL_PASSWORD` | SMTP password / API key secret |
-| `EMAIL_FROM` | Sender address for outbound emails |
-| `APP_BASE_URL` | Backend base URL (used in email links) |
-| `FRONTEND_CUSTOMER_URL` | Customer app origin (used for CORS) |
-| `FRONTEND_ADMIN_URL` | Admin app origin (used for CORS) |
-| `RAZORPAY_KEY_ID` | Razorpay test key ID (bonus feature) |
-| `RAZORPAY_KEY_SECRET` | Razorpay test key secret (bonus feature) |
-| `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook signing secret — **separate from the key secret**. Razorpay signs server-to-server webhook deliveries with this value, so verifying a webhook with `RAZORPAY_KEY_SECRET` never matches. Webhooks are rejected when this is unset. |
-| `AI_PROVIDER` | Concierge provider: `demo` (default, no key) or `openai-compatible` |
-| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | LLM endpoint, key and model — only used when `AI_PROVIDER=openai-compatible` |
+| Backend | Java 25, Spring Boot 4.2 (Spring Framework 7, Jackson 3), Spring Data JPA / Hibernate, Liquibase |
+| Database & cache | PostgreSQL 18, Redis 8 (search/detail caching + rate limits; in-memory fallback in `dev`) |
+| Security & docs | Spring Security 7 + JJWT (access + refresh tokens), SpringDoc OpenAPI 3.2 (Swagger UI) |
+| Mapping | MapStruct 1.6+ |
+| Frontends | React 19.3, TanStack Router, TanStack Query, React Hook Form + Zod 4, Tailwind CSS 4, Leaflet (customer) |
+| Payments / AI | Razorpay (test/demo mode supported), AI concierge (demo / Ollama / OpenAI-compatible) |
+| Tooling | Maven, Docker + Docker Compose, GitHub Actions CI |
 
-### Payment lifecycle
+Prerequisites for hand-run development: Java 25, Maven 3.9+, Node.js 24
+(22.12+ also works), Docker + Compose v2.
 
-A booking reaches `CONFIRMED` when the host approves it (or immediately for
-`INSTANT_BOOK`). Payment follows confirmation — it does not confirm a booking.
-Payment state is:
+</details>
+
+<details>
+<summary><b>Everyday developer commands</b></summary>
+
+Backend (`services/api`):
+
+```bash
+mvn spring-boot:run   # run the API on port 8080
+mvn verify            # full test suite (613 tests) + 99% JaCoCo line-coverage gate
+```
+
+Frontends (run inside `apps/customer` or `apps/admin`):
+
+```bash
+npm install           # first time only
+npm run dev           # local development server
+npm run lint          # ESLint
+npm run test:run      # Vitest, single run (CI)
+npm run build         # type-check (tsc -b) + production build
+```
+
+Notes: frontend tests are co-located with the code (`*.test.ts(x)` under
+`src`), so `npm run build` also type-checks them — no backend needed.
+Coverage reports land in `services/api/target/site/jacoco`. The same
+checks run in GitHub Actions (`.github/workflows/ci.yml`) on every push
+to `main` and every pull request.
+
+</details>
+
+<details>
+<summary><b>API reference (short version — full docs in Swagger UI)</b></summary>
+
+OpenAPI/Swagger UI: <http://localhost:8080/swagger-ui.html>
+(OpenAPI JSON: <http://localhost:8080/v3/api-docs>). No login is needed to
+browse the docs. Every response uses one wrapper shape:
+
+```json
+{ "success": true, "message": "Operation successful", "data": {},
+  "timestamp": "2026-06-12T10:00:00Z", "path": "/api/v1/properties" }
+```
+
+| Area | Base path | Everyday calls |
+|---|---|---|
+| Auth | `/api/v1/auth` | `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `GET /verify-email`, `POST /forgot-password`, `POST /reset-password` |
+| Properties | `/api/v1/properties` | `GET /` (search), `GET /{id}`, `POST /` + `PUT /{id}` (host), `PATCH /{id}/submit`, `GET /my-listings`, `GET/POST /{id}/availability[/block]` |
+| Bookings | `/api/v1/bookings` | `POST /`, `GET /my-trips`, `GET /host-bookings`, `GET /{id}`, `PATCH /{id}/confirm`, `PATCH /{id}/cancel` |
+| Admin | `/api/v1/admin` | `GET /listings/pending`, `PATCH /listings/{id}/approve` \| `reject` \| `suspend`, `PATCH /bookings/{id}/refund`, `GET /config`, `PUT /config/{key}` |
+| Payments | `/api/v1/payments` | `POST /orders`, `POST /verify`, `POST /refund` (all support `Idempotency-Key`) |
+| AI chat | `/api/v1/ai` | `POST /chat` — authenticated, rate-limited (20/min default) |
+
+</details>
+
+<details>
+<summary><b>How sign-in security works</b></summary>
+
+- The short-lived **access token** (15 min) stays only in the web page's
+  memory — never in browser storage.
+- The long-lived **refresh token** (7 days) is an HttpOnly cookie that
+  JavaScript cannot read. Only a secure hash of it is stored in the
+  database, and it rotates on every use; replaying an old one revokes the
+  whole session family.
+- Refresh/logout also use a double-submit CSRF token (`XSRF-TOKEN` cookie
+  + `X-XSRF-TOKEN` header; bootstrap via `GET /api/v1/auth/csrf`).
+- Login, register, password reset, OTP, and refresh attempts are
+  rate-limited per window (Redis-backed; exceeding a limit returns `429`).
+- For single-domain HTTPS deployments, `CSRF_COOKIE_HOST_PREFIX=true` plus
+  `VITE_CSRF_COOKIE_NAME=__Host-XSRF-TOKEN` enables the hardened
+  `__Host-` cookie. Keep it **off** for the cross-site Vercel → Render
+  setup. See [DEPLOY.md](DEPLOY.md).
+
+</details>
+
+<details>
+<summary><b>How payments work</b></summary>
 
 ```
 CREATED ──► PAID ──► REFUNDED
-   │
    └──► FAILED ──► (retry reuses the same row, back to CREATED)
 ```
 
-Rules the code enforces, each with a test:
+- A booking becomes `CONFIRMED` when the host approves it (or instantly
+  for Instant Book). Payment follows confirmation — it does not confirm it.
+- The amount is always computed server-side from the booking; clients send
+  only a `bookingId` and any amount they add is ignored.
+- One booking has exactly one payment row (unique index); a failed payment
+  can be retried on the same row.
+- Success requires a verified Razorpay signature; webhooks are verified
+  with the separate `RAZORPAY_WEBHOOK_SECRET`, de-duplicated, and applied
+  idempotently. Refunds cannot exceed what was paid (minus prior refunds).
+- `Idempotency-Key` is supported on order/verify/refund so retries never
+  double-charge. With `PAYMENTS_DEMO_MODE=true` the whole flow runs
+  locally with no keys.
 
-- **The amount is server-side.** `POST /payments/orders` accepts only a
-  `bookingId`; the total comes from the booking. A tampered `amount` in the
-  body is ignored.
-- **One booking, one payment row.** Enforced by a unique index, not just an
-  application check. A retry after failure reuses the row — the previous
-  implementation inserted a second one and the constraint turned it into an
-  opaque 500, so a failed payment could never be retried.
-- **Success requires a signature.** The browser callback supplies only the
-  order id, payment id and signature; all three are verified server-side. A
-  rejected signature leaves the payment retryable instead of poisoning it.
-- **No transaction spans a provider call.** Order creation and refunds run
-  validate → *provider call with no transaction open* → persist.
-- **Webhooks are authoritative and idempotent.** Verified against the raw body
-  with `RAZORPAY_WEBHOOK_SECRET`, de-duplicated in `payment_provider_events`
-  (unique on provider + event id), and applied through explicit transitions —
-  a late `payment.failed` cannot downgrade a capture, and a replayed capture
-  cannot un-refund a payment.
-- **Refunds are bounded.** The requested amount is checked against what was
-  actually paid minus what was already returned; over-refunding is refused.
-- **`Idempotency-Key` on `POST /orders`, `/verify` and `/refund`.** Backed by
-  the `payment_idempotency_keys` table, scoped to user + operation. Records
-  survive a restart and work across instances. Reusing a key for a different
-  request is rejected.
+</details>
 
-See `.env.example` for the full list with comments.
+<details>
+<summary><b>AI concierge providers</b></summary>
 
----
+`AI_PROVIDER` selects the assistant's brain; property suggestions always
+come from the real search, and any provider failure falls back to demo
+answers instead of showing an error.
 
-## API Documentation
-
-Swagger UI is served at:
-
-```
-http://localhost:8080/api/v1/docs
-```
-
-All endpoints are documented with request/response schemas. No authentication is required to access the docs UI.
-
----
-
-## Running Tests
-
-```bash
-cd services/api
-mvn verify   # runs the full suite, then the JaCoCo coverage gate
-```
-
-Tests are JUnit 5 + Mockito service-layer tests plus embedded-PostgreSQL integration tests (auth cookies, payments lifecycle/concurrency, booking overlap, AI chat security). JaCoCo reports land in `target/site/jacoco`, and `mvn verify` enforces a bundle line-coverage gate of 99% (measured 99.8% line / 92.5% branch / 613 tests, 2026-12-10/11: service tests for reviews/host-applications/messages/geocoding/email/rate-limiting/factory/mappers, standalone MockMvc tests for every controller, PaymentService/AuthService/BookingService branch tests, a JPA specification integration test, security-primitive tests, and Razorpay signature + order/refund seam tests that caught boolean-handling and secret-decoding bugs in the live paths). Test classes cover: `AuthServiceImpl`, `PropertyServiceImpl`, `BookingServiceImpl`, `AdminListingServiceImpl`, `AdminUserServiceImpl`, and `NotificationServiceImpl`.
-
-The same checks run in GitHub Actions (`.github/workflows/ci.yml`) on every push to `main` and every pull request: backend `mvn verify`, plus lint/test/build for both frontend apps.
-
----
-
-## User Roles
-
-| Role | Description |
+| Provider | Behaviour |
 |---|---|
-| **Super Admin** | Full platform access including configuration (fees, policies, feature flags) |
-| **Property Manager** | Reviews and moderates property listings; manages the approval queue |
-| **Host** | Creates and manages property listings; reviews booking requests; sees earnings |
-| **Guest** | Searches and books properties; manages trips; writes reviews |
-| **Support Agent** | Views user history; manages bookings on behalf of users; handles escalations |
+| `demo` | Built-in template answers. No key, no cost, works offline |
+| `ollama` | Local model, free and private. Easiest with Docker: `docker compose --profile ai up -d`, then `docker compose exec ollama ollama pull llama3.2:3b` |
+| `openai-compatible` | Hosted LLM via `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` |
 
-> The `SUPER_ADMIN` account is seeded via Liquibase on first startup — there is no self-registration for admins.
+</details>
 
----
+<details>
+<summary><b>Putting StayNest online</b></summary>
 
-## Key Endpoints
+Free-tier target setup: frontends on **Vercel**, backend on **Render**
+(one-click via [render.yaml](render.yaml)), database on **Supabase**,
+Redis via Render Key Value (provisioned by the Blueprint). Full
+step-by-step instructions — accounts, exact values to paste, deployment
+order, verification checklist, and the single-server Docker alternative —
+are in [DEPLOY.md](DEPLOY.md).
 
-All responses follow the standard `ApiResponse<T>` envelope:
-
-```json
-{
-  "success": true,
-  "message": "Operation successful",
-  "data": {},
-  "timestamp": "2026-06-12T10:00:00Z",
-  "path": "/api/v1/properties"
-}
-```
-
-### Auth — `/api/v1/auth`
-
-| Method | Path | Description |
-|---|---|---|
-| POST | `/register` | Register a new user |
-| POST | `/login` | Login → returns JWT access + refresh token |
-| POST | `/refresh` | Rotate refresh token → new access token |
-| POST | `/logout` | Invalidate refresh token |
-| GET | `/verify-email?token=` | Verify email address |
-| POST | `/forgot-password` | Send password reset link |
-| POST | `/reset-password` | Reset password via token |
-
-### Properties — `/api/v1/properties`
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/` | Search properties (location, dates, guests, filters) |
-| GET | `/{propertyId}` | Get property detail |
-| POST | `/` | Create listing (Host) |
-| PUT | `/{propertyId}` | Update listing (Host owner) |
-| PATCH | `/{propertyId}/submit` | Submit listing for review |
-| GET | `/my-listings` | Get own listings (Host) |
-| GET | `/{propertyId}/availability` | Get availability calendar |
-| POST | `/{propertyId}/availability/block` | Block date range (Host) |
-
-### Bookings — `/api/v1/bookings`
-
-| Method | Path | Description |
-|---|---|---|
-| POST | `/` | Create booking (Guest) |
-| GET | `/my-trips` | Guest's own bookings |
-| GET | `/host-bookings` | Bookings for host's properties |
-| GET | `/{bookingId}` | Get booking detail |
-| PATCH | `/{bookingId}/confirm` | Confirm request-to-book (Host) |
-| PATCH | `/{bookingId}/cancel` | Cancel booking |
-
-### Admin — `/api/v1/admin`
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/listings/pending` | Moderation queue |
-| PATCH | `/listings/{propertyId}/approve` | Approve listing |
-| PATCH | `/listings/{propertyId}/reject` | Reject listing with reason |
-| PATCH | `/listings/{propertyId}/suspend` | Suspend active listing |
-| GET | `/bookings` (via `/api/v1/bookings`) | All bookings (filterable) |
-| PATCH | `/bookings/{bookingId}/refund` | Issue full or partial refund |
-| GET | `/config` | Platform configuration |
-| PUT | `/config/{configKey}` | Update platform setting |
-
-Full API reference with all parameters and response schemas: `http://localhost:8080/api/v1/docs`
+</details>
 
 ---
 
-## Deployment
+<div align="center">
 
-Free-tier deployment targets:
+**Start with [Step 3](#3-run-staynest-on-your-computer-easiest-way), open the
+[customer website](http://localhost:5173), and book your first stay.**
 
-| Component | Platform | URL |
-|---|---|---|
-| Customer frontend | Vercel | `https://<customer-vercel-url>` |
-| Admin frontend | Vercel | `https://<admin-vercel-url>` |
-| Backend API | Render (Docker, free) | `https://<render-api-url>` |
-| Database | Supabase PostgreSQL (free) | configured via `SPRING_DATASOURCE_URL` |
-| Swagger | served by the API | `https://<render-api-url>/api/v1/docs` |
-| Redis | Render Key Value (free, internal) | provisioned by `render.yaml`; the `dev` profile falls back to in-memory |
-
-**Backend (one-click):** `render.yaml` at the repo root is a Render Blueprint — in the Render dashboard choose *New → Blueprint*, point it at this repo, and fill in the prompted values (Supabase datasource, frontend URLs, bootstrap admin). It creates the Docker web service (`services/api`, health check `/actuator/health`) plus an internal Redis instance, with `SPRING_PROFILES_ACTIVE=prod` so caching and rate limiting use Redis.
-
-Render environment variables: `PORT` (provided by Render), `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`, `FRONTEND_CUSTOMER_URL`, `FRONTEND_ADMIN_URL`, `EMAIL_VERIFICATION_REQUIRED=false` (cloud demo), `PAYMENTS_DEMO_MODE=true`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (bootstrap only), `REDIS_HOST`/`REDIS_PORT` (wired from the Key Value service by the Blueprint).
-
-Vercel customer: `VITE_API_BASE_URL`, `VITE_EMAIL_VERIFICATION_REQUIRED=false`, `VITE_ADMIN_PORTAL_URL`. Vercel admin: `VITE_API_BASE_URL`.
-
-**Step-by-step (accounts, exact values to paste, deployment order, verification checklist, troubleshooting, and the single-server alternative): see [DEPLOY.md](DEPLOY.md).**
-
----
-
-## Demo Flows
-
-### Guest: Search and Book
-
-1. Register on the customer app → verify your email → log in.
-2. On the home page, enter a location, check-in/check-out dates, and guest count → click Search.
-3. Use the filters (price range, amenities, property type) to narrow results.
-4. Click a listing card to open the detail page — review photos, amenities, host info, and availability calendar.
-5. Select your dates and click **Reserve** — review the itemised price breakdown (nightly rate × nights + platform fee + taxes = total).
-6. Confirm the booking — if the listing is **Instant Book**, it's confirmed immediately; if **Request to Book**, it's pending until the host accepts.
-7. View your booking in **My Trips**.
-
-### Host: Create a Listing
-
-1. Log in to the admin/host portal.
-2. Navigate to **My Listings** → **Create New Listing**.
-3. Complete the 6-step form: Basic Info → Location → Amenities → Photos → Pricing → Availability.
-4. Save as **Draft** at any point to resume later.
-5. When ready, click **Submit for Review** — the listing moves to `PENDING` and appears in the Property Manager's moderation queue.
-6. You'll receive an email once the listing is approved or if changes are requested.
-
-### Admin: Approve a Listing
-
-1. Log in to the admin portal as a Property Manager or Super Admin.
-2. Open the **Moderation Queue** (sorted oldest-first).
-3. Click a pending listing to review its details, photos, and pricing.
-4. Choose one of: **Approve** (moves to `ACTIVE`, host notified), **Reject** (returns to `DRAFT`, host emailed with reason), or **Request Changes** (host notified with a comment).
-5. Approved listings are immediately searchable by Guests.
+</div>
